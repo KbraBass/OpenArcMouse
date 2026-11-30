@@ -5,20 +5,29 @@ import ArcCore
 public final class GestureEngine {
     public static let shared = GestureEngine()
 
-    // Button states — simple Bool properties (not @Published) so they can be
-    // mutated on the event-tap thread.  They are read exclusively from the
-    // event-tap callback, so no cross-thread access exists.
+    // Button states — plain Bool properties (not @Published) so they can be
+    // mutated cheaply on the event thread.  All writers (event tap callback,
+    // HID value callback) run on the main run loop, so there is no
+    // cross-thread access.
     public var isButton1Down: Bool = false
     public var isButton2Down: Bool = false
     public var isButton3Down: Bool = false
+
+    /// Set when a Button-2-held gesture fires, so the event tap suppresses
+    /// the synthetic right-click on release (no context menu after a swipe).
     public var didPerformGesture: Bool = false
 
+    /// Any modifier button that gates swipe gestures.
     public var isModifierButtonHeld: Bool {
         return isButton2Down || isButton3Down
     }
 
-    // Unified Gesture Cooldown (Inertia Filter)
-    private var lastGestureTriggerTime: TimeInterval = 0
+    // Per-family cooldowns (inertia filter).  Each gesture family keeps its
+    // own trigger timestamp so a gesture in one family never suppresses
+    // scrolling for an unrelated family (e.g. a swipe must not eat
+    // Button-1+scroll events, and vice versa).
+    private var lastSwipeFlickTime: TimeInterval = 0
+    private var lastButtonScrollTime: TimeInterval = 0
 
     // Horizontal flick (Button-2 + Side swipe -> Toggle Desktops)
     private var horizontalAccumulator: Double = 0
@@ -32,12 +41,11 @@ public final class GestureEngine {
     private let verticalFlickThreshold: Double = 2.0
     private let verticalFlickMaxDuration: TimeInterval = 0.45
 
-    // 3-Finger Button Click State (Double Click -> Mission Control)
+    // 3-Finger Button Click State (Double Click -> configurable action)
     private var lastClickTime: TimeInterval = 0
     private let doubleClickThreshold: TimeInterval = 0.38
 
-    // MARK: - Button 1 / 3 + Scroll gesture state
-
+    // Button 1 / 3 + Scroll gesture state
     private var buttonScrollAccumulator: Double = 0
     private var buttonScrollStartTime: TimeInterval = 0
     private let buttonScrollThreshold: Double = 2.0
@@ -49,10 +57,10 @@ public final class GestureEngine {
 
     /// Process scroll deltas while Button 1 or Button 3 is held.
     ///
-    /// Returns `true` only when the scroll was consumed by a button-scroll
-    /// gesture (i.e. the threshold was reached and an action was dispatched).
-    /// When the feature is enabled but the threshold has not yet been reached,
-    /// returns `false` so that normal scrolling is **not** suppressed.
+    /// Returns `true` only when the scroll must be suppressed: either a
+    /// button-scroll gesture just fired, or we are inside *that family's*
+    /// cooldown.  While the button is held but the threshold has not been
+    /// reached yet, returns `false` so normal scrolling keeps working.
     public func handleButtonScroll(dx: Double, dy: Double) -> Bool {
         let config = ArcConfig.shared
         let button1 = config.button1ScrollEnabled && isButton1Down
@@ -62,10 +70,10 @@ public final class GestureEngine {
         let now = Date().timeIntervalSince1970
         let cooldown = max(0.1, config.gestureCooldownMs / 1000.0)
 
-        // --- Cooldown: suppress scroll after a gesture fires ---
-        if now - lastGestureTriggerTime < cooldown {
+        // Cooldown: swallow residual momentum ticks after a button-scroll gesture fired.
+        if now - lastButtonScrollTime < cooldown {
             buttonScrollAccumulator = 0
-            return true  // suppress during cooldown
+            return true
         }
 
         let magnitude = abs(dx) + abs(dy)
@@ -83,9 +91,8 @@ public final class GestureEngine {
         if buttonScrollAccumulator >= buttonScrollThreshold {
             let action = button1 ? config.button1ScrollAction : config.button3ScrollAction
             if action != .none {
-                didPerformGesture = true
                 GestureDispatcher.dispatch(action)
-                lastGestureTriggerTime = now
+                lastButtonScrollTime = now
             }
             buttonScrollAccumulator = 0
             return true  // suppress this scroll event
@@ -97,7 +104,9 @@ public final class GestureEngine {
 
     // MARK: 3-Finger Click
 
-    /// Hardware-level trigger for 3-finger physical click (Usage 3 on Microsoft Arc Mouse)
+    /// Hardware-level trigger for the 3-finger physical click (HID Usage 3).
+    /// A single click passes through natively as a standard middle click;
+    /// only a *double* click within the threshold dispatches the action.
     public func handleThreeFingerClick() {
         let now = Date().timeIntervalSince1970
         let timeSinceLastClick = now - lastClickTime
@@ -110,14 +119,15 @@ public final class GestureEngine {
             ArcEventMonitor.shared.recordGesture(action: "3-Finger Double-Click -> \(action.displayName)")
             GestureDispatcher.dispatch(action)
         } else {
-            // First click: record timestamp. Single click passes through natively as standard Middle Click!
+            // First click: record timestamp only.
             lastClickTime = now
         }
     }
 
     // MARK: Horizontal Flick (Button-2 + Side swipe)
 
-    /// Process horizontal scroll deltas (Button-2 + Side scroll -> Toggle Desktops / Spaces)
+    /// Process horizontal scroll deltas (Button-2 + Side scroll -> Toggle Desktops).
+    /// Returns `true` when the event must be suppressed.
     public func handleHorizontalDelta(_ dx: Double) -> Bool {
         let config = ArcConfig.shared
         guard config.horizontalFlickEnabled else { return false }
@@ -129,7 +139,7 @@ public final class GestureEngine {
 
         let now = Date().timeIntervalSince1970
         let cooldown = max(0.1, config.gestureCooldownMs / 1000.0)
-        if now - lastGestureTriggerTime < cooldown {
+        if now - lastSwipeFlickTime < cooldown {
             // In cooldown: ignore inertia ticks and suppress scrolling
             horizontalAccumulator = 0
             return true
@@ -151,7 +161,7 @@ public final class GestureEngine {
 
             didPerformGesture = true
             GestureDispatcher.dispatch(action)
-            lastGestureTriggerTime = now
+            lastSwipeFlickTime = now
             horizontalAccumulator = 0
             verticalAccumulator = 0
             return true
@@ -162,7 +172,8 @@ public final class GestureEngine {
 
     // MARK: Vertical Swipe (Button-2 + Vertical swipe)
 
-    /// Process vertical scroll deltas (Button-2 + Vertical scroll -> Mission Control / Apps)
+    /// Process vertical scroll deltas (Button-2 + Vertical scroll -> Mission Control / Apps).
+    /// Returns `true` when the event must be suppressed.
     public func handleVerticalDelta(_ dy: Double) -> Bool {
         // Require Button 2 (or Button 3) to be held down!
         guard isModifierButtonHeld else {
@@ -172,7 +183,7 @@ public final class GestureEngine {
         let config = ArcConfig.shared
         let now = Date().timeIntervalSince1970
         let cooldown = max(0.1, config.gestureCooldownMs / 1000.0)
-        if now - lastGestureTriggerTime < cooldown {
+        if now - lastSwipeFlickTime < cooldown {
             // In cooldown: ignore momentum ticks so Mission Control doesn't toggle repeatedly!
             verticalAccumulator = 0
             return true
@@ -192,7 +203,7 @@ public final class GestureEngine {
         if verticalAccumulator >= verticalFlickThreshold && config.swipeUpEnabled {
             didPerformGesture = true
             GestureDispatcher.dispatch(config.swipeUpAction)
-            lastGestureTriggerTime = now
+            lastSwipeFlickTime = now
             verticalAccumulator = 0
             horizontalAccumulator = 0
             return true
@@ -202,7 +213,7 @@ public final class GestureEngine {
         if verticalAccumulator <= -verticalFlickThreshold && config.swipeDownEnabled {
             didPerformGesture = true
             GestureDispatcher.dispatch(config.swipeDownAction)
-            lastGestureTriggerTime = now
+            lastSwipeFlickTime = now
             verticalAccumulator = 0
             horizontalAccumulator = 0
             return true

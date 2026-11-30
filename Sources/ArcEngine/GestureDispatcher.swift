@@ -135,7 +135,8 @@ public struct GestureDispatcher {
             do {
                 try process.run()
             } catch {
-                print("[OpenArcMouse] Shell command failed: \(error.localizedDescription) — \(cmd)")
+                // Surface the failure in the Live Event Monitor (no disk logging).
+                ArcEventMonitor.shared.record(category: .gesture, detail: "Shell failed: \(error.localizedDescription) — \(cmd)")
             }
         }
     }
@@ -203,23 +204,27 @@ public struct GestureDispatcher {
         }
     }
 
-    /// Posts native middle click (Button 3) to the foreground application
+    /// Posts native middle click (Button 3) to the foreground application.
+    /// Runs on a background queue: the up/down `usleep` timing must never
+    /// block the main run loop (the event tap callback runs on it).
     public static func postMiddleClick() {
-        guard let loc = CGEvent(source: nil)?.location else { return }
-        let source = CGEventSource(stateID: .combinedSessionState)
+        DispatchQueue.global(qos: .userInteractive).async {
+            guard let loc = CGEvent(source: nil)?.location else { return }
+            let source = CGEventSource(stateID: .combinedSessionState)
 
-        if let down = CGEvent(mouseEventSource: source, mouseType: .otherMouseDown, mouseCursorPosition: loc, mouseButton: .center) {
-            down.setIntegerValueField(.mouseEventButtonNumber, value: 2)
-            down.setIntegerValueField(.eventSourceUserData, value: SmoothScrollEngine.magicEventTag)
-            down.post(tap: .cgSessionEventTap)
-        }
+            if let down = CGEvent(mouseEventSource: source, mouseType: .otherMouseDown, mouseCursorPosition: loc, mouseButton: .center) {
+                down.setIntegerValueField(.mouseEventButtonNumber, value: 2)
+                SyntheticEvents.tag(down)
+                down.post(tap: .cgSessionEventTap)
+            }
 
-        usleep(15000)
+            usleep(15000)
 
-        if let up = CGEvent(mouseEventSource: source, mouseType: .otherMouseUp, mouseCursorPosition: loc, mouseButton: .center) {
-            up.setIntegerValueField(.mouseEventButtonNumber, value: 2)
-            up.setIntegerValueField(.eventSourceUserData, value: SmoothScrollEngine.magicEventTag)
-            up.post(tap: .cgSessionEventTap)
+            if let up = CGEvent(mouseEventSource: source, mouseType: .otherMouseUp, mouseCursorPosition: loc, mouseButton: .center) {
+                up.setIntegerValueField(.mouseEventButtonNumber, value: 2)
+                SyntheticEvents.tag(up)
+                up.post(tap: .cgSessionEventTap)
+            }
         }
     }
 

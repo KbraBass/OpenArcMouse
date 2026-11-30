@@ -97,6 +97,14 @@ public final class EventTapManager: ObservableObject {
         self.isEnabled = true
     }
 
+    /// Re-enables the tap after macOS disables it (timeout under load, or
+    /// user-triggered). Called from the event-tap callback.
+    public func reenableTap() {
+        if let port = eventTapPort {
+            CGEvent.tapEnable(tap: port, enable: true)
+        }
+    }
+
     public func stopTap() {
         guard isEnabled, let port = eventTapPort else { return }
         CGEvent.tapEnable(tap: port, enable: false)
@@ -116,15 +124,18 @@ private func eventTapCallback(
     userInfo: UnsafeMutableRawPointer?
 ) -> Unmanaged<CGEvent>? {
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+        // Re-enable the tap in place. (Re-creating it here would be a no-op:
+        // startTap() bails out while `isEnabled` is still true, which would
+        // leave the tap permanently dead until an app restart.)
         if let userInfo = userInfo {
             let manager = Unmanaged<EventTapManager>.fromOpaque(userInfo).takeUnretainedValue()
-            manager.startTap()
+            manager.reenableTap()
         }
         return Unmanaged.passUnretained(event)
     }
 
     // Pass through our own synthetic events immediately (e.g. synthetic right click or spaces swipe)
-    if SmoothScrollEngine.isSyntheticEvent(event) {
+    if SyntheticEvents.isSyntheticEvent(event) {
         return Unmanaged.passUnretained(event)
     }
 
@@ -156,11 +167,11 @@ private func eventTapCallback(
             let loc = event.location
             let source = CGEventSource(stateID: .combinedSessionState)
             if let down = CGEvent(mouseEventSource: source, mouseType: .rightMouseDown, mouseCursorPosition: loc, mouseButton: .right) {
-                down.setIntegerValueField(.eventSourceUserData, value: SmoothScrollEngine.magicEventTag)
+                SyntheticEvents.tag(down)
                 down.post(tap: .cgSessionEventTap)
             }
             if let up = CGEvent(mouseEventSource: source, mouseType: .rightMouseUp, mouseCursorPosition: loc, mouseButton: .right) {
-                up.setIntegerValueField(.eventSourceUserData, value: SmoothScrollEngine.magicEventTag)
+                SyntheticEvents.tag(up)
                 up.post(tap: .cgSessionEventTap)
             }
             return nil

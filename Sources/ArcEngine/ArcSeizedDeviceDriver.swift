@@ -23,13 +23,30 @@ public final class ArcSeizedDeviceDriver: ObservableObject {
     private var seizedDevice: IOHIDDevice?
     private var permissionTimer: Timer?
 
+    /// Whether the feature that consumes Input Monitoring is currently on.
+    private var featureEnabled: Bool { ArcConfig.shared.inputMonitoringEnabled }
+
     private init() {
         checkPermission()
         setupManager()
         startPermissionTimer()
     }
 
+    /// (Re)evaluates the driver against the current `inputMonitoringEnabled`
+    /// setting. Call when the user toggles the setting in Settings.
+    public func syncWithConfig() {
+        if featureEnabled {
+            if hidManager == nil {
+                setupManager()
+            }
+            checkPermission()
+        } else {
+            teardown()
+        }
+    }
+
     public func checkPermission() {
+        guard featureEnabled else { return }
         let granted = (IOHIDCheckAccess(1) == 0)
         if granted != self.hasInputMonitoringPermission {
             self.hasInputMonitoringPermission = granted
@@ -43,9 +60,35 @@ public final class ArcSeizedDeviceDriver: ObservableObject {
     }
 
     public func requestInputMonitoringPermission() {
+        guard featureEnabled else { return }
         _ = IOHIDRequestAccess(1)
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
             NSWorkspace.shared.open(url)
+        }
+    }
+
+    /// Closes the seized device and the HID manager so that OpenArcMouse
+    /// stops reading the raw input stream (Input Monitoring no longer used).
+    private func teardown() {
+        if let device = seizedDevice {
+            IOHIDDeviceClose(device, IOOptionBits(kIOHIDOptionsTypeNone))
+            seizedDevice = nil
+            GestureEngine.shared.isButton2Down = false
+            GestureEngine.shared.isButton3Down = false
+            GestureEngine.shared.isButton1Down = false
+        }
+        if let manager = hidManager {
+            IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
+            hidManager = nil
+        }
+        if isSeized || hasInputMonitoringPermission {
+            isSeized = false
+            deviceName = ""
+            hasInputMonitoringPermission = false
+            ArcEventMonitor.shared.record(category: .device, detail: "Input Monitoring disabled — 3-finger gestures off")
+            DispatchQueue.main.async {
+                self.objectWillChange.send()
+            }
         }
     }
 
@@ -56,6 +99,7 @@ public final class ArcSeizedDeviceDriver: ObservableObject {
     }
 
     public func start() {
+        guard featureEnabled else { return }
         if hidManager == nil {
             setupManager()
         } else {
@@ -64,6 +108,7 @@ public final class ArcSeizedDeviceDriver: ObservableObject {
     }
 
     private func setupManager() {
+        guard featureEnabled else { return }
         let manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
         self.hidManager = manager
 
