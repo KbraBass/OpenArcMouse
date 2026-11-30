@@ -20,8 +20,9 @@ OpenArcMouse is a native macOS background driver and gesture engine specifically
 .
 ├── Package.swift               # SPM package definition (targets, dependencies, tools)
 ├── Resources/
-│   ├── AppIcon.icns            # macOS app bundle icon
-│   ├── AppIcon.png             # Raw raster icon
+│   ├── AppIcon.icns            # macOS app bundle icon (auto-generated from PNG)
+│   ├── AppIconLight.png        # Light mode icon source (1024×1024 PNG)
+│   ├── AppIconDark.png         # Dark mode icon source (1024×1024 PNG)
 │   ├── dmg-background.png      # Styled DMG window background
 │   └── PLEASE READ - First Launch.txt # Gatekeeper quarantine removal guide
 ├── scripts/

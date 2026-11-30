@@ -69,10 +69,12 @@ public final class EventTapManager: ObservableObject {
             return
         }
 
-        // Tap scrollWheel and right-mouse events (for Button-2 modifier gestures)
+        // Tap scrollWheel, right-mouse (Button 2), and left-mouse (Button 1) events
         let mask: CGEventMask = (1 << CGEventType.scrollWheel.rawValue) |
                                 (1 << CGEventType.rightMouseDown.rawValue) |
-                                (1 << CGEventType.rightMouseUp.rawValue)
+                                (1 << CGEventType.rightMouseUp.rawValue) |
+                                (1 << CGEventType.leftMouseDown.rawValue) |
+                                (1 << CGEventType.leftMouseUp.rawValue)
 
         let context = Unmanaged.passUnretained(self).toOpaque()
 
@@ -164,6 +166,15 @@ private func eventTapCallback(
             return nil
         }
 
+    case .leftMouseDown:
+        // Record Button 1 state for Button-1 + scroll gestures.
+        GestureEngine.shared.isButton1Down = true
+        return Unmanaged.passUnretained(event)
+
+    case .leftMouseUp:
+        GestureEngine.shared.isButton1Down = false
+        return Unmanaged.passUnretained(event)
+
     case .scrollWheel:
         let intDx = event.getIntegerValueField(.scrollWheelEventDeltaAxis2)
         let fixedDx = event.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis2)
@@ -172,6 +183,11 @@ private func eventTapCallback(
         let intDy = event.getIntegerValueField(.scrollWheelEventDeltaAxis1)
         let fixedDy = event.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1)
         let rawDy = fixedDy != 0 ? fixedDy : Double(intDy)
+
+        // 0. If Button 1 or Button 3 is held: check for a button-scroll gesture
+        if GestureEngine.shared.handleButtonScroll(dx: rawDx, dy: rawDy) {
+            return nil // Suppress scroll event completely when a button-scroll gesture fires
+        }
 
         // 1. If Button 2 is held: check for horizontal gesture (Switch Desktops)
         if GestureEngine.shared.handleHorizontalDelta(rawDx) {

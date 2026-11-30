@@ -3,6 +3,7 @@ import AppKit
 
 public struct AboutView: View {
     @State private var showingLicenseModal = false
+    @Environment(\.colorScheme) private var colorScheme
 
     private var appVersion: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.3"
@@ -42,21 +43,8 @@ public struct AboutView: View {
         VStack(spacing: 16) {
             Spacer().frame(height: 6)
 
-            // App Icon
-            if let icon = NSImage(named: "AppIcon") ?? NSApplication.shared.applicationIconImage {
-                Image(nsImage: icon)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: 84, height: 84)
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .shadow(color: .black.opacity(0.18), radius: 6, x: 0, y: 3)
-            } else {
-                Image(systemName: "computermouse.fill")
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: 64, height: 64)
-                    .foregroundColor(.accentColor)
-            }
+            // App Icon — swap between light and dark mode versions
+            iconView
 
             // App Name & Version
             VStack(spacing: 4) {
@@ -78,98 +66,79 @@ public struct AboutView: View {
             Divider()
                 .padding(.horizontal, 24)
 
-            // Details Card
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .top) {
-                    Text("Developer:")
-                        .fontWeight(.semibold)
-                        .frame(width: 90, alignment: .leading)
-                    Link("Alexandre Silva (KbraBass)", destination: URL(string: "https://github.com/KbraBass")!)
-                        .foregroundColor(.accentColor)
-                }
-
-                HStack(alignment: .top) {
-                    Text("GitHub:")
-                        .fontWeight(.semibold)
-                        .frame(width: 90, alignment: .leading)
-                    Link("github.com/KbraBass/OpenArcMouse", destination: URL(string: "https://github.com/KbraBass/OpenArcMouse")!)
-                        .foregroundColor(.accentColor)
-                }
-
-                HStack(alignment: .top) {
-                    Text("License:")
-                        .fontWeight(.semibold)
-                        .frame(width: 90, alignment: .leading)
-                    HStack(spacing: 8) {
-                        Text("MIT License")
-                        Button("View Text") {
-                            showingLicenseModal.toggle()
-                        }
-                        .buttonStyle(.link)
+            // Links
+            VStack(spacing: 8) {
+                Button(action: {
+                    if let url = URL(string: "https://github.com/AlexandreSilva/OpenArcMouse") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }) {
+                    Label("View on GitHub", systemImage: "link")
                         .font(.callout)
-                    }
                 }
-            }
-            .font(.callout)
-            .padding(.horizontal, 32)
+                .buttonStyle(.borderless)
+                .foregroundColor(.blue)
 
-            Spacer()
-
-            // Action Buttons
-            HStack(spacing: 12) {
-                Button(action: {
-                    UpdateChecker.shared.checkForUpdates(isUserInitiated: true)
-                }) {
-                    Label("Check for Updates...", systemImage: "arrow.triangle.2.circlepath")
+                Button(action: { showingLicenseModal = true }) {
+                    Text("View License")
+                        .font(.callout)
                 }
-
-                Button(action: {
-                    if let url = URL(string: "https://github.com/KbraBass/OpenArcMouse") {
-                        NSWorkspace.shared.open(url)
-                    }
-                }) {
-                    Label("GitHub", systemImage: "link")
-                }
-
-                Button(action: {
-                    if let url = URL(string: "https://github.com/KbraBass/OpenArcMouse/releases") {
-                        NSWorkspace.shared.open(url)
-                    }
-                }) {
-                    Label("Releases", systemImage: "arrow.down.circle")
-                }
+                .buttonStyle(.borderless)
             }
 
-            Text("Copyright © 2026 Alexandre Silva. Released under the MIT License.")
-                .font(.system(size: 11))
-                .foregroundColor(.secondary)
-                .padding(.bottom, 12)
+            .sheet(isPresented: $showingLicenseModal) {
+                LicenseView(licenseText: mitLicenseText, isPresented: $showingLicenseModal)
+            }
         }
-        .frame(minWidth: 420, maxWidth: 520, minHeight: 440)
+        .frame(minWidth: 320, maxWidth: 400)
         .padding(16)
-        .sheet(isPresented: $showingLicenseModal) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    Text("MIT License")
-                        .font(.headline)
-                    Spacer()
-                    Button("Done") {
-                        showingLicenseModal = false
-                    }
-                    .keyboardShortcut(.defaultAction)
-                }
+    }
 
-                ScrollView {
-                    Text(mitLicenseText)
-                        .font(.system(size: 11, design: .monospaced))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(10)
+    // MARK: - Icon
+
+    /// Returns the appropriate icon asset name for the current color scheme.
+    private var iconName: String {
+        colorScheme == .dark ? "AppIconDark" : "AppIconLight"
+    }
+
+    private var iconView: some View {
+        Image(iconName, bundle: .main)
+            .resizable()
+            .aspectRatio(contentMode: .fit)
+            .frame(width: 84, height: 84)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .shadow(color: .black.opacity(colorScheme == .dark ? 0.35 : 0.18), radius: 6, x: 0, y: 3)
+    }
+}
+
+// MARK: - License View
+
+private struct LicenseView: View {
+    let licenseText: String
+    @Binding var isPresented: Bool
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Text("MIT License")
+                .font(.headline)
+
+            Divider()
+
+            TextEditor(text: .constant(licenseText))
+                .font(.system(.body, design: .monospaced))
+                .frame(minWidth: 400, minHeight: 300)
+
+            Divider()
+
+            HStack {
+                Spacer()
+                Button("Close") {
+                    isPresented = false
                 }
-                .background(Color(NSColor.textBackgroundColor))
-                .cornerRadius(6)
+                .keyboardShortcut(.cancelAction)
             }
-            .padding(16)
-            .frame(width: 480, height: 320)
+            .padding(.horizontal)
         }
+        .padding()
     }
 }

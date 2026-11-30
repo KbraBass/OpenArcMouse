@@ -25,9 +25,40 @@ mkdir -p "$RESOURCES_DIR"
 # Copy binary
 cp ".build/release/OpenArcMouse" "$MACOS_DIR/OpenArcMouse"
 
-# Copy App Icon if present
+# Generate or copy App Icon
+# Auto-generate .icns from the light mode PNG if the .icns is missing or stale
+if [ -f "Resources/AppIconLight.png" ]; then
+    if [ ! -f "Resources/AppIcon.icns" ] || [ "Resources/AppIconLight.png" -nt "Resources/AppIcon.icns" ]; then
+        echo "=== Regenerating AppIcon.icns from AppIconLight.png ==="
+        ICONSET_DIR="$DIR/.build/iconset.iconset"
+        rm -rf "$ICONSET_DIR"
+        mkdir -p "$ICONSET_DIR"
+        sips -z 16 16 "Resources/AppIconLight.png" --out "$ICONSET_DIR/icon_16x16.png"
+        sips -z 32 32 "Resources/AppIconLight.png" --out "$ICONSET_DIR/icon_16x16@2x.png"
+        sips -z 32 32 "Resources/AppIconLight.png" --out "$ICONSET_DIR/icon_32x32.png"
+        sips -z 64 64 "Resources/AppIconLight.png" --out "$ICONSET_DIR/icon_32x32@2x.png"
+        sips -z 128 128 "Resources/AppIconLight.png" --out "$ICONSET_DIR/icon_128x128.png"
+        sips -z 256 256 "Resources/AppIconLight.png" --out "$ICONSET_DIR/icon_128x128@2x.png"
+        sips -z 256 256 "Resources/AppIconLight.png" --out "$ICONSET_DIR/icon_256x256.png"
+        sips -z 512 512 "Resources/AppIconLight.png" --out "$ICONSET_DIR/icon_256x256@2x.png"
+        sips -z 512 512 "Resources/AppIconLight.png" --out "$ICONSET_DIR/icon_512x512.png"
+        sips -z 1024 1024 "Resources/AppIconLight.png" --out "$ICONSET_DIR/icon_512x512@2x.png"
+        iconutil -c icns "$ICONSET_DIR" -o "Resources/AppIcon.icns"
+        rm -rf "$ICONSET_DIR"
+    fi
+fi
+
+# Copy App Icon into the bundle
 if [ -f "Resources/AppIcon.icns" ]; then
     cp "Resources/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
+fi
+
+# Copy mode-specific PNG icons for runtime dark/light switching
+if [ -f "Resources/AppIconLight.png" ]; then
+    cp "Resources/AppIconLight.png" "$RESOURCES_DIR/AppIconLight.png"
+fi
+if [ -f "Resources/AppIconDark.png" ]; then
+    cp "Resources/AppIconDark.png" "$RESOURCES_DIR/AppIconDark.png"
 fi
 
 # Generate Info.plist

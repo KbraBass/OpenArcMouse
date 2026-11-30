@@ -5,7 +5,10 @@ import ArcCore
 public final class GestureEngine {
     public static let shared = GestureEngine()
 
-    // Button states tracked from hardware HID and EventTap
+    // Button states — simple Bool properties (not @Published) so they can be
+    // mutated on the event-tap thread.  They are read exclusively from the
+    // event-tap callback, so no cross-thread access exists.
+    public var isButton1Down: Bool = false
     public var isButton2Down: Bool = false
     public var isButton3Down: Bool = false
     public var didPerformGesture: Bool = false
@@ -30,11 +33,69 @@ public final class GestureEngine {
     private let verticalFlickMaxDuration: TimeInterval = 0.45
 
     // 3-Finger Button Click State (Double Click -> Mission Control)
-    // Single click passes through natively as Middle Click without delay
     private var lastClickTime: TimeInterval = 0
     private let doubleClickThreshold: TimeInterval = 0.38
 
+    // MARK: - Button 1 / 3 + Scroll gesture state
+
+    private var buttonScrollAccumulator: Double = 0
+    private var buttonScrollStartTime: TimeInterval = 0
+    private let buttonScrollThreshold: Double = 2.0
+    private let buttonScrollMaxDuration: TimeInterval = 0.45
+
     private init() {}
+
+    // MARK: Button 1 / 3 + Scroll
+
+    /// Process scroll deltas while Button 1 or Button 3 is held.
+    ///
+    /// Returns `true` only when the scroll was consumed by a button-scroll
+    /// gesture (i.e. the threshold was reached and an action was dispatched).
+    /// When the feature is enabled but the threshold has not yet been reached,
+    /// returns `false` so that normal scrolling is **not** suppressed.
+    public func handleButtonScroll(dx: Double, dy: Double) -> Bool {
+        let config = ArcConfig.shared
+        let button1 = config.button1ScrollEnabled && isButton1Down
+        let button3 = config.button3ScrollEnabled && isButton3Down
+        guard button1 || button3 else { return false }
+
+        let now = Date().timeIntervalSince1970
+        let cooldown = max(0.1, config.gestureCooldownMs / 1000.0)
+
+        // --- Cooldown: suppress scroll after a gesture fires ---
+        if now - lastGestureTriggerTime < cooldown {
+            buttonScrollAccumulator = 0
+            return true  // suppress during cooldown
+        }
+
+        let magnitude = abs(dx) + abs(dy)
+        if magnitude < 0.15 { return false }  // tiny movement, let it through
+
+        // Reset window if duration exceeded (new gesture)
+        if now - buttonScrollStartTime > buttonScrollMaxDuration {
+            buttonScrollAccumulator = 0
+            buttonScrollStartTime = now
+        }
+
+        buttonScrollAccumulator += magnitude
+
+        // Threshold reached → fire gesture
+        if buttonScrollAccumulator >= buttonScrollThreshold {
+            let action = button1 ? config.button1ScrollAction : config.button3ScrollAction
+            if action != .none {
+                didPerformGesture = true
+                GestureDispatcher.dispatch(action)
+                lastGestureTriggerTime = now
+            }
+            buttonScrollAccumulator = 0
+            return true  // suppress this scroll event
+        }
+
+        // Not yet at threshold → let normal scroll through
+        return false
+    }
+
+    // MARK: 3-Finger Click
 
     /// Hardware-level trigger for 3-finger physical click (Usage 3 on Microsoft Arc Mouse)
     public func handleThreeFingerClick() {
@@ -54,8 +115,9 @@ public final class GestureEngine {
         }
     }
 
+    // MARK: Horizontal Flick (Button-2 + Side swipe)
+
     /// Process horizontal scroll deltas (Button-2 + Side scroll -> Toggle Desktops / Spaces)
-    /// Returns `true` if recognized as a side swipe gesture or if button is held to suppress scrolling.
     public func handleHorizontalDelta(_ dx: Double) -> Bool {
         let config = ArcConfig.shared
         guard config.horizontalFlickEnabled else { return false }
@@ -97,6 +159,8 @@ public final class GestureEngine {
 
         return true // Suppress raw horizontal scroll deltas while button is held
     }
+
+    // MARK: Vertical Swipe (Button-2 + Vertical swipe)
 
     /// Process vertical scroll deltas (Button-2 + Vertical scroll -> Mission Control / Apps)
     public func handleVerticalDelta(_ dy: Double) -> Bool {
