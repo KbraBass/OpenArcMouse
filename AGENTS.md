@@ -40,7 +40,7 @@ OpenArcMouse is a native macOS background driver and gesture engine specifically
 │   │   ├── EventTapManager.swift        # CGEventTap session hook (.headInsertEventTap)
 │   │   ├── GestureEngine.swift          # Velocity, accumulator, & cooldown state machine
 │   │   ├── GestureDispatcher.swift      # Hotkey & synthesized event dispatch
-│   │   ├── SmoothScrollEngine.swift     # Synthetic event tagging & constants
+│   │   ├── SyntheticEvents.swift        # Synthetic event tagging helpers
 │   │   ├── ArcSeizedDeviceDriver.swift  # Direct raw IOHIDDevice input monitoring
 │   │   └── ArcEventMonitor.swift        # In-memory circular buffer for UI diagnostics
 │   └── OpenArcMouseApp/        # SwiftUI Application & Menu Bar Extra
@@ -111,7 +111,7 @@ OpenArcMouse is a native macOS background driver and gesture engine specifically
 ```
 
 ### Synthetic Event Tagging
-Any synthesized event injected back into the event stream is tagged with `SmoothScrollEngine.magicEventTag` in `eventSourceUserData`. The event tap immediately checks `SmoothScrollEngine.isSyntheticEvent(event)` and ignores it to avoid infinite recursion loops.
+Any synthesized event injected back into the event stream is tagged with `SyntheticEvents.magicEventTag` in `eventSourceUserData`. The event tap immediately checks `SyntheticEvents.isSyntheticEvent(event)` and ignores it to avoid infinite recursion loops.
 
 ---
 
@@ -138,6 +138,7 @@ Any synthesized event injected back into the event stream is tagged with `Smooth
 5. **Release Versioning:**
    - Versioning follows SemVer (`MAJOR.MINOR.PATCH`).
    - Starting release: `0.1.0`.
+   - Current release: `0.2.0`.
    - The version can be passed dynamically to `scripts/build-app.sh` via the `VERSION` environment variable:
      ```bash
      VERSION="0.1.0" ./scripts/build-app.sh

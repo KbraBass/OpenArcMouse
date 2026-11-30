@@ -42,6 +42,10 @@ Because the Microsoft Arc Mouse transmits touch interactions as discrete HID whe
 - **Single Tap/Click:** Dispatched natively as standard Middle Click (Button 3).
 - **Double Tap/Click:** Triggers your chosen action (Launchpad, Mission Control, App Exposé, or browser navigation) within a configurable 380ms timing window.
 
+### 🎛️ Button-Scroll & Advanced Actions
+- **Button 1 + Scroll / Button 3 + Scroll:** Hold the primary (or capacitive-surface) button and swipe to trigger any action you choose. Normal scrolling keeps working until the gesture threshold is reached.
+- **Advanced Action Editor:** Define your own actions — keyboard shortcuts, shell commands, launch any app, open URLs or files — and assign them to any gesture from the dropdowns.
+
 ### ⚡ Low Overhead & Pure Per-Device Targeting
 - Intercepts events via a high-performance `CGEventTap` and `IOKit / IOHIDManager`.
 - Walks the `IORegistry` hierarchy to dynamically match Microsoft Arc Mouse sender IDs (`0x045E:0x0932`, `0x082F`, `0x082A`).
@@ -54,7 +58,7 @@ Because the Microsoft Arc Mouse transmits touch interactions as discrete HID whe
 
 ### Option 1: Download Pre-built Release (Recommended)
 1. Head over to [**Releases**](https://github.com/KbraBass/OpenArcMouse/releases).
-2. Download the latest **`OpenArcMouse-v0.1.3.dmg`**.
+2. Download the latest **`OpenArcMouse-v0.2.0.dmg`**.
 3. Open the DMG and drag **OpenArcMouse** into your **Applications** folder.
 
 > [!IMPORTANT]
@@ -85,17 +89,17 @@ open build/OpenArcMouse.dmg
 
 ## 🔒 Permissions & Setup
 
-On first launch, OpenArcMouse requires two standard macOS permissions:
+OpenArcMouse uses up to two standard macOS permissions:
 
-1. **Accessibility (`CGEventTap`):**  
-   Required to intercept scroll wheel and button events from the mouse and dispatch keyboard shortcuts for desktop switching and Mission Control.  
+1. **Accessibility (`CGEventTap`) — required:**  
+   Required to intercept scroll wheel and button events from the mouse and dispatch keyboard shortcuts for desktop switching and Mission Control. Natural scrolling and all Button-2 gestures depend on this.  
    *Go to: System Settings → Privacy & Security → Accessibility → Enable **OpenArcMouse**.*
 
-2. **Input Monitoring (`IOHIDManager`):**  
-   Required to identify the Microsoft Arc Mouse hardware and read raw capacitive touch data.  
+2. **Input Monitoring (`IOHIDManager`) — optional:**  
+   Used to read the raw capacitive touch data: the 3-finger gestures and the raw hardware events in the Live Event Monitor. If you don't use those, turn them off in **Settings → General** and OpenArcMouse will stop asking for this permission.  
    *Go to: System Settings → Privacy & Security → Input Monitoring → Enable **OpenArcMouse**.*
 
-Click the OpenArcMouse icon in your menu bar to open the menu; if any permission is missing, a prominent one-click authorization prompt will appear.
+Click the OpenArcMouse icon in your menu bar to open the menu; if a required permission is missing, a prominent one-click authorization prompt will appear.
 
 ---
 
@@ -103,8 +107,8 @@ Click the OpenArcMouse icon in your menu bar to open the menu; if any permission
 
 Open the menu bar icon and select **Settings...** to customize your experience:
 - **Scrolling Tab:** Toggle independent Natural Scrolling for the Arc Mouse.
-- **Gestures Tab:** Enable/disable specific gestures, customize trigger actions (Mission Control, App Exposé, Spaces, Browser Back/Forward), and adjust the momentum cooldown filter (200ms – 2000ms).
-- **General Tab:** View live device connection status and enable **Launch at Login** (`SMAppService`).
+- **Gestures Tab:** Enable/disable specific gestures (swipe up/down/side, Button-1 & Button-3 + scroll), customize trigger actions (Mission Control, App Exposé, Spaces, Browser Back/Forward, custom advanced actions), and adjust the momentum cooldown filter (200ms – 2000ms).
+- **General Tab:** View live device connection status, enable **Launch at Login** (`SMAppService`), and opt in/out of **Input Monitoring** (3-finger gestures & raw diagnostics).
 - **About Tab:** Inspect developer info, GitHub repository link, and the full MIT license.
 - **Live Event Monitor:** Real-time stream of hardware deltas, gestures, and connection events to test hardware sensitivity.
 

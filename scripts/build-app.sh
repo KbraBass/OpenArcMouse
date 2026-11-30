@@ -4,8 +4,8 @@ set -e
 DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )/.." && pwd )"
 cd "$DIR"
 
-VERSION="${VERSION:-0.1.3}"
-BUILD_NUMBER="${BUILD_NUMBER:-4}"
+VERSION="${VERSION:-0.2.0}"
+BUILD_NUMBER="${BUILD_NUMBER:-5}"
 
 echo "=== Building OpenArcMouse v${VERSION} (Release) ==="
 swift build -c release
@@ -53,13 +53,6 @@ if [ -f "Resources/AppIcon.icns" ]; then
     cp "Resources/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
 fi
 
-# Copy mode-specific PNG icons for runtime dark/light switching
-if [ -f "Resources/AppIconLight.png" ]; then
-    cp "Resources/AppIconLight.png" "$RESOURCES_DIR/AppIconLight.png"
-fi
-if [ -f "Resources/AppIconDark.png" ]; then
-    cp "Resources/AppIconDark.png" "$RESOURCES_DIR/AppIconDark.png"
-fi
 
 # Generate Info.plist
 cat <<EOF > "$CONTENTS_DIR/Info.plist"
@@ -92,7 +85,9 @@ cat <<EOF > "$CONTENTS_DIR/Info.plist"
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSInputMonitoringUsageDescription</key>
-    <string>OpenArcMouse requires Input Monitoring permission to communicate directly with your Microsoft Arc Mouse hardware and provide smooth scrolling and gestures.</string>
+    <string>OpenArcMouse uses Input Monitoring to read your Microsoft Arc Mouse directly, enabling 3-finger gestures and raw hardware diagnostics. Natural scrolling and Button-2 gestures do not require this permission.</string>
+    <key>NSAccessibilityUsageDescription</key>
+    <string>OpenArcMouse uses Accessibility to intercept and remap events from your Microsoft Arc Mouse (natural scrolling direction and swipe gestures) without affecting other input devices.</string>
 </dict>
 </plist>
 EOF
