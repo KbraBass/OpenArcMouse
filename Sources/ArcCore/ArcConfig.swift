@@ -5,11 +5,9 @@ public final class ArcConfig: ObservableObject {
 
     private let defaults = UserDefaults.standard
 
-    // Keys
-    private let kConfigVersion = "arc_config_version_v6"
-    private let kSmoothScrollEnabled = "arc_smooth_scroll_enabled"
-    private let kScrollSpeed = "arc_scroll_speed"
-    private let kMomentumDecay = "arc_momentum_decay"
+    // MARK: - Keys
+
+    private let kConfigVersion = "arc_config_version_v7"
     private let kNaturalScroll = "arc_natural_scroll"
     private let kHorizontalFlickEnabled = "arc_horizontal_flick_enabled"
     private let kFlickLeftAction = "arc_flick_left_action"
@@ -19,12 +17,12 @@ public final class ArcConfig: ObservableObject {
     private let kSwipeDownEnabled = "arc_swipe_down_enabled"
     private let kSwipeDownAction = "arc_swipe_down_action"
     private let kGestureCooldownMs = "arc_gesture_cooldown_ms"
-    private let kThreeFingerTapAction = "arc_three_finger_tap_action"
     private let kThreeFingerDoubleTapAction = "arc_three_finger_double_tap_action"
     private let kButton1ScrollEnabled = "arc_button1_scroll_enabled"
     private let kButton1ScrollAction = "arc_button1_scroll_action"
     private let kButton3ScrollEnabled = "arc_button3_scroll_enabled"
     private let kButton3ScrollAction = "arc_button3_scroll_action"
+    private let kInputMonitoringEnabled = "arc_input_monitoring_enabled"
     private let kLaunchAtLogin = "arc_launch_at_login"
     private let kCheckForUpdatesOnLaunch = "arc_check_for_updates_on_launch"
     private let kHasPromptedForUpdates = "arc_has_prompted_for_updates"
@@ -32,6 +30,88 @@ public final class ArcConfig: ObservableObject {
     private static let kAdvancedActionsKey = "arc_advanced_actions"
 
     // MARK: - Published properties
+
+    /// Inverts scroll direction for the Arc Mouse only (per-device natural scrolling).
+    @Published public var naturalScroll: Bool {
+        didSet { defaults.set(naturalScroll, forKey: kNaturalScroll) }
+    }
+
+    /// Horizontal swipe (Button 2 held) toggles Desktops/Spaces.
+    @Published public var horizontalFlickEnabled: Bool {
+        didSet { defaults.set(horizontalFlickEnabled, forKey: kHorizontalFlickEnabled) }
+    }
+
+    @Published public var flickLeftAction: GestureAction = .switchSpaceLeft {
+        didSet { ArcConfig.saveAction(flickLeftAction, forKey: kFlickLeftAction) }
+    }
+
+    @Published public var flickRightAction: GestureAction = .switchSpaceRight {
+        didSet { ArcConfig.saveAction(flickRightAction, forKey: kFlickRightAction) }
+    }
+
+    @Published public var swipeUpEnabled: Bool {
+        didSet { defaults.set(swipeUpEnabled, forKey: kSwipeUpEnabled) }
+    }
+
+    @Published public var swipeUpAction: GestureAction = .missionControl {
+        didSet { ArcConfig.saveAction(swipeUpAction, forKey: kSwipeUpAction) }
+    }
+
+    @Published public var swipeDownEnabled: Bool {
+        didSet { defaults.set(swipeDownEnabled, forKey: kSwipeDownEnabled) }
+    }
+
+    @Published public var swipeDownAction: GestureAction = .launchpad {
+        didSet { ArcConfig.saveAction(swipeDownAction, forKey: kSwipeDownAction) }
+    }
+
+    /// Cooldown filter (ms) for gesture triggers.
+    @Published public var gestureCooldownMs: Double {
+        didSet { defaults.set(gestureCooldownMs, forKey: kGestureCooldownMs) }
+    }
+
+    /// Action for a 3-finger *double* click. A single 3-finger click always
+    /// passes through natively as a standard middle click.
+    @Published public var threeFingerDoubleTapAction: GestureAction = .missionControl {
+        didSet { ArcConfig.saveAction(threeFingerDoubleTapAction, forKey: kThreeFingerDoubleTapAction) }
+    }
+
+    /// Button 1 (primary) + scroll gesture. Disabled by default.
+    @Published public var button1ScrollEnabled: Bool {
+        didSet { defaults.set(button1ScrollEnabled, forKey: kButton1ScrollEnabled) }
+    }
+
+    @Published public var button1ScrollAction: GestureAction = .none {
+        didSet { ArcConfig.saveAction(button1ScrollAction, forKey: kButton1ScrollAction) }
+    }
+
+    /// Button 3 (capacitive surface) + scroll gesture. Requires Input
+    /// Monitoring to be enabled (Button 3 state comes from the raw HID stream).
+    /// Disabled by default.
+    @Published public var button3ScrollEnabled: Bool {
+        didSet { defaults.set(button3ScrollEnabled, forKey: kButton3ScrollEnabled) }
+    }
+
+    @Published public var button3ScrollAction: GestureAction = .none {
+        didSet { ArcConfig.saveAction(button3ScrollAction, forKey: kButton3ScrollAction) }
+    }
+
+    /// Toggles the raw IOHID device driver, which powers the 3-finger gestures
+    /// and the raw diagnostic events in the Live Event Monitor. Turning it off
+    /// stops OpenArcMouse from using (or asking for) the Input Monitoring
+    /// permission.
+    @Published public var inputMonitoringEnabled: Bool {
+        didSet { defaults.set(inputMonitoringEnabled, forKey: kInputMonitoringEnabled) }
+    }
+
+    /// User-defined advanced actions that can be assigned to any gesture.
+    @Published public var advancedActions: [AdvancedActionEntry] = [] {
+        didSet { ArcConfig.saveAdvancedActions(advancedActions) }
+    }
+
+    @Published public var launchAtLogin: Bool {
+        didSet { defaults.set(launchAtLogin, forKey: kLaunchAtLogin) }
+    }
 
     @Published public var checkForUpdatesOnLaunch: Bool {
         didSet { defaults.set(checkForUpdatesOnLaunch, forKey: kCheckForUpdatesOnLaunch) }
@@ -41,88 +121,10 @@ public final class ArcConfig: ObservableObject {
         didSet { defaults.set(hasPromptedForUpdates, forKey: kHasPromptedForUpdates) }
     }
 
+    /// Mutes all event synthesis (seizure lock test). When enabled, every
+    /// Arc Mouse event passes through untouched and nothing is re-posted.
     @Published public var isSeizureTestModeEnabled: Bool {
         didSet { defaults.set(isSeizureTestModeEnabled, forKey: kSeizureTestModeEnabled) }
-    }
-
-    @Published public var smoothScrollEnabled: Bool {
-        didSet { defaults.set(smoothScrollEnabled, forKey: kSmoothScrollEnabled) }
-    }
-
-    @Published public var scrollSpeed: Double {
-        didSet { defaults.set(scrollSpeed, forKey: kScrollSpeed) }
-    }
-
-    @Published public var momentumDecay: Double {
-        didSet { defaults.set(momentumDecay, forKey: kMomentumDecay) }
-    }
-
-    @Published public var naturalScroll: Bool {
-        didSet { defaults.set(naturalScroll, forKey: kNaturalScroll) }
-    }
-
-    @Published public var horizontalFlickEnabled: Bool {
-        didSet { defaults.set(horizontalFlickEnabled, forKey: kHorizontalFlickEnabled) }
-    }
-
-    @Published public var flickLeftAction: GestureAction = .switchSpaceLeft {
-        didSet  { ArcConfig.saveAction(flickLeftAction, forKey: kFlickLeftAction) }
-    }
-
-    @Published public var flickRightAction: GestureAction = .switchSpaceRight {
-        didSet  { ArcConfig.saveAction(flickRightAction, forKey: kFlickRightAction) }
-    }
-
-    @Published public var swipeUpEnabled: Bool {
-        didSet { defaults.set(swipeUpEnabled, forKey: kSwipeUpEnabled) }
-    }
-
-    @Published public var swipeUpAction: GestureAction = .missionControl {
-        didSet  { ArcConfig.saveAction(swipeUpAction, forKey: kSwipeUpAction) }
-    }
-
-    @Published public var swipeDownEnabled: Bool {
-        didSet { defaults.set(swipeDownEnabled, forKey: kSwipeDownEnabled) }
-    }
-
-    @Published public var swipeDownAction: GestureAction = .launchpad {
-        didSet  { ArcConfig.saveAction(swipeDownAction, forKey: kSwipeDownAction) }
-    }
-
-    @Published public var gestureCooldownMs: Double {
-        didSet { defaults.set(gestureCooldownMs, forKey: kGestureCooldownMs) }
-    }
-
-    @Published public var threeFingerTapAction: GestureAction = .middleClick {
-        didSet  { ArcConfig.saveAction(threeFingerTapAction, forKey: kThreeFingerTapAction) }
-    }
-
-    @Published public var threeFingerDoubleTapAction: GestureAction = .missionControl {
-        didSet  { ArcConfig.saveAction(threeFingerDoubleTapAction, forKey: kThreeFingerDoubleTapAction) }
-    }
-
-    @Published public var button1ScrollEnabled: Bool {
-        didSet { defaults.set(button1ScrollEnabled, forKey: kButton1ScrollEnabled) }
-    }
-
-    @Published public var button1ScrollAction: GestureAction = .none {
-        didSet  { ArcConfig.saveAction(button1ScrollAction, forKey: kButton1ScrollAction) }
-    }
-
-    @Published public var button3ScrollEnabled: Bool {
-        didSet { defaults.set(button3ScrollEnabled, forKey: kButton3ScrollEnabled) }
-    }
-
-    @Published public var button3ScrollAction: GestureAction = .none {
-        didSet  { ArcConfig.saveAction(button3ScrollAction, forKey: kButton3ScrollAction) }
-    }
-
-    @Published public var advancedActions: [AdvancedActionEntry] = [] {
-        didSet  { ArcConfig.saveAdvancedActions(advancedActions) }
-    }
-
-    @Published public var launchAtLogin: Bool {
-        didSet { defaults.set(launchAtLogin, forKey: kLaunchAtLogin) }
     }
 
     // MARK: - Advanced actions helpers
@@ -140,7 +142,6 @@ public final class ArcConfig: ObservableObject {
 
     public func removeAdvancedAction(id: UUID) {
         advancedActions.removeAll { $0.id == id }
-        renumberLabels()
     }
 
     public func updateAdvancedActionLabel(id: UUID, label: String) {
@@ -155,14 +156,6 @@ public final class ArcConfig: ObservableObject {
         var entry = advancedActions[index]
         entry.action = action
         advancedActions[index] = entry
-    }
-
-    private func renumberLabels() {
-        for (index, entry) in advancedActions.enumerated() {
-            var e = entry
-            e.label = AdvancedActionEntry.defaultLabel(for: index + 1)
-            advancedActions[index] = e
-        }
     }
 
     public func advancedAction(for id: UUID) -> GestureAction? {
@@ -180,16 +173,16 @@ public final class ArcConfig: ObservableObject {
     private static func loadAction(forKey key: String, default fallback: GestureAction) -> GestureAction {
         let defaults = UserDefaults.standard
 
-        // Try JSON first (new format)
+        // New JSON format
         if let data = defaults.data(forKey: key),
            let action = try? JSONDecoder().decode(GestureAction.self, from: data) {
             return action
         }
 
-        // Fall back to legacy string format and migrate
+        // Legacy raw-string format (pre-JSON builds): migrate to JSON.
         if let raw = defaults.string(forKey: key),
            let legacy = GestureAction.legacy(from: raw) {
-            saveAction(legacy, forKey: key)  // Migrate to JSON
+            saveAction(legacy, forKey: key)
             return legacy
         }
 
@@ -211,24 +204,36 @@ public final class ArcConfig: ObservableObject {
         return []
     }
 
+    /// Seeds a default value only when the key does not exist yet, so that
+    /// upgrading from an older release never overwrites user choices.
+    private static func setIfMissing(_ key: String, _ value: Any, in defaults: UserDefaults) {
+        if defaults.object(forKey: key) == nil {
+            defaults.set(value, forKey: key)
+        }
+    }
+
     // MARK: - Init
 
     private init() {
-        let isMigrated = defaults.object(forKey: kConfigVersion) as? Bool ?? false
-        if !isMigrated {
-            defaults.set(true, forKey: kSwipeUpEnabled)
-            defaults.set(true, forKey: kSwipeDownEnabled)
-            defaults.set(800.0, forKey: kGestureCooldownMs)
-            defaults.set(false, forKey: kSmoothScrollEnabled)
-            defaults.set(true, forKey: kNaturalScroll)
-            defaults.set(false, forKey: kButton1ScrollEnabled)
-            defaults.set(false, forKey: kButton3ScrollEnabled)
-            defaults.set(true, forKey: kConfigVersion)
+        // Seed defaults for keys that do not exist yet. Values written by any
+        // earlier version of OpenArcMouse are always preserved as-is.
+        if defaults.object(forKey: kConfigVersion) == nil {
+            ArcConfig.setIfMissing(kNaturalScroll, true, in: defaults)
+            ArcConfig.setIfMissing(kHorizontalFlickEnabled, true, in: defaults)
+            ArcConfig.setIfMissing(kSwipeUpEnabled, true, in: defaults)
+            ArcConfig.setIfMissing(kSwipeDownEnabled, true, in: defaults)
+            ArcConfig.setIfMissing(kGestureCooldownMs, 800.0, in: defaults)
+            ArcConfig.setIfMissing(kButton1ScrollEnabled, false, in: defaults)
+            ArcConfig.setIfMissing(kButton3ScrollEnabled, false, in: defaults)
+            ArcConfig.setIfMissing(kInputMonitoringEnabled, true, in: defaults)
+            ArcConfig.setIfMissing(kLaunchAtLogin, true, in: defaults)
+            ArcConfig.setIfMissing(kCheckForUpdatesOnLaunch, true, in: defaults)
+            ArcConfig.setIfMissing(kHasPromptedForUpdates, false, in: defaults)
+            ArcConfig.setIfMissing(kSeizureTestModeEnabled, false, in: defaults)
+            ArcConfig.setIfMissing(ArcConfig.kAdvancedActionsKey, Data(), in: defaults)
         }
+        defaults.set(true, forKey: kConfigVersion)
 
-        self.smoothScrollEnabled = defaults.object(forKey: kSmoothScrollEnabled) as? Bool ?? false
-        self.scrollSpeed = defaults.object(forKey: kScrollSpeed) as? Double ?? 1.0
-        self.momentumDecay = defaults.object(forKey: kMomentumDecay) as? Double ?? 0.92
         self.naturalScroll = defaults.object(forKey: kNaturalScroll) as? Bool ?? true
         self.horizontalFlickEnabled = defaults.object(forKey: kHorizontalFlickEnabled) as? Bool ?? true
 
@@ -243,7 +248,6 @@ public final class ArcConfig: ObservableObject {
 
         self.gestureCooldownMs = defaults.object(forKey: kGestureCooldownMs) as? Double ?? 800.0
 
-        self.threeFingerTapAction = ArcConfig.loadAction(forKey: kThreeFingerTapAction, default: .middleClick)
         self.threeFingerDoubleTapAction = ArcConfig.loadAction(forKey: kThreeFingerDoubleTapAction, default: .missionControl)
 
         self.button1ScrollEnabled = defaults.object(forKey: kButton1ScrollEnabled) as? Bool ?? false
@@ -252,17 +256,13 @@ public final class ArcConfig: ObservableObject {
         self.button3ScrollEnabled = defaults.object(forKey: kButton3ScrollEnabled) as? Bool ?? false
         self.button3ScrollAction = ArcConfig.loadAction(forKey: kButton3ScrollAction, default: .none)
 
-        // Load advanced actions
+        self.inputMonitoringEnabled = defaults.object(forKey: kInputMonitoringEnabled) as? Bool ?? true
+
         var entries = ArcConfig.loadAdvancedActions()
-        // Ensure labels are correct (default to "Advanced N" where N is 1-based index)
-        for (index, entry) in entries.enumerated() {
-            if entry.label == AdvancedActionEntry.defaultLabel(for: index + 1) || entry.label.isEmpty {
-                entries[index] = AdvancedActionEntry(
-                    id: entry.id,
-                    label: AdvancedActionEntry.defaultLabel(for: index + 1),
-                    action: entry.action
-                )
-            }
+        // Only repair entries with an empty label; user-chosen labels are stable
+        // across add/remove so renaming one action never surprises the user.
+        for index in entries.indices where entries[index].label.isEmpty {
+            entries[index].label = AdvancedActionEntry.defaultLabel(for: index + 1)
         }
         self.advancedActions = entries
 

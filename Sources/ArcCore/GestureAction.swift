@@ -353,7 +353,7 @@ public enum GestureAction: Hashable, Codable, Identifiable {
     // MARK: Codable
 
     private enum CodingKeys: String, CodingKey {
-        case kind, value, cmd
+        case kind, value, cmd, argv
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -385,8 +385,9 @@ public enum GestureAction: Hashable, Codable, Identifiable {
         case .shell(let t, let s, let args):
             try container.encode("shell", forKey: .kind)
             try container.encode(t.rawValue, forKey: .value)
-            let argsStr = args?.joined(separator: "\u{001E}") ?? ""
-            try container.encode("\(s)\u{001F}\(argsStr)", forKey: .cmd)
+            // Command + arguments as a proper JSON array: round-trips safely
+            // even for arguments containing separators or empty strings.
+            try container.encode([s] + (args ?? []), forKey: .argv)
         case .launchApp(let name):
             try container.encode("launchApp", forKey: .kind)
             try container.encode(name, forKey: .value)
@@ -431,12 +432,21 @@ public enum GestureAction: Hashable, Codable, Identifiable {
             self = .keyboard(k)
         case "shell":
             let t = ShellCommandType(rawValue: try container.decode(String.self, forKey: .value)) ?? .shellScript
-            let cmdStr = try container.decode(String.self, forKey: .cmd)
-            let parts = cmdStr.split(separator: "\u{001F}", maxSplits: 1)
-            let cmd = String(parts.first ?? "")
-            let argsStr = parts.count > 1 ? String(parts[1]) : ""
-            let args: [String]? = argsStr.isEmpty ? nil : argsStr.split(separator: "\u{001E}").map(String.init)
-            self = .shell(t, cmd, args)
+            if let argv = try? container.decode([String].self, forKey: .argv) {
+                let cmd = argv.first ?? ""
+                let args = Array(argv.dropFirst())
+                self = .shell(t, cmd, args.isEmpty ? nil : args)
+            } else if let legacy = try? container.decode(String.self, forKey: .cmd) {
+                // Legacy format from earlier 0.2.0 development builds:
+                // "<cmd>\u{001F}<args joined by \u{001E}>". components(separatedBy:)
+                // preserves empty segments so no argument is silently lost.
+                let parts = legacy.components(separatedBy: "\u{001F}").prefix(2)
+                let cmd = parts.first ?? ""
+                let args: [String] = parts.count > 1 ? parts[1].components(separatedBy: "\u{001E}") : []
+                self = .shell(t, cmd, args.isEmpty ? nil : args)
+            } else {
+                self = .shell(t, "", nil)
+            }
         case "launchApp":
             let name = try container.decode(String.self, forKey: .value)
             self = .launchApp(name)
