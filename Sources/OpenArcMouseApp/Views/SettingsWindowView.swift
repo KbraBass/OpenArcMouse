@@ -6,6 +6,15 @@ import ArcHID
 public struct SettingsWindowView: View {
     @ObservedObject var config = ArcConfig.shared
     @ObservedObject var driver = ArcSeizedDeviceDriver.shared
+    @ObservedObject var watcher = DeviceWatcher.shared
+    @State private var launchAtLoginFailed: Bool = false
+
+    /// The Arc Mouse is considered connected when the raw driver has seized it,
+    /// or when the sender-ID watcher sees it (covers the case where the
+    /// user disabled Input Monitoring).
+    private var isMouseConnected: Bool {
+        driver.isSeized || watcher.isConnected
+    }
 
     public init() {}
 
@@ -204,12 +213,11 @@ public struct SettingsWindowView: View {
                       systemImage: entry.action.iconName)
                     .tag(GestureAction.gestureAction(forAdvanced: entry.id))
             }
-            // If no advanced actions are configured, show a hint
+            // If no advanced actions are configured, show a non-selectable hint
             if config.advancedActions.isEmpty {
                 Text("Add advanced actions below to configure them.")
                     .font(.caption)
                     .foregroundColor(.secondary)
-                    .tag(GestureAction.none)
             }
         }
     }
@@ -219,9 +227,9 @@ public struct SettingsWindowView: View {
             Section {
                 HStack {
                     Circle()
-                        .fill(driver.isSeized ? Color.green : Color.gray)
+                        .fill(isMouseConnected ? Color.green : Color.gray)
                         .frame(width: 10, height: 10)
-                    Text(driver.isSeized ? (driver.deviceName.isEmpty ? "Microsoft Arc Mouse" : driver.deviceName) : "Disconnected")
+                    Text(isMouseConnected ? (driver.deviceName.isEmpty ? "Microsoft Arc Mouse" : driver.deviceName) : "Disconnected")
                         .font(.headline)
                 }
 
@@ -229,8 +237,11 @@ public struct SettingsWindowView: View {
                     Text("Driver Engine:")
                     Spacer()
                     if driver.isSeized {
-                        Label("Arc Mouse Connected & Monitored", systemImage: "checkmark.shield.fill")
+                        Label("Full monitoring (raw + session)", systemImage: "checkmark.shield.fill")
                             .foregroundColor(.green)
+                    } else if isMouseConnected {
+                        Label("Session monitoring only (Input Monitoring off)", systemImage: "checkmark.shield")
+                            .foregroundColor(.blue)
                     } else {
                         Label("Waiting for Arc Mouse connection...", systemImage: "hourglass")
                             .foregroundColor(.secondary)
@@ -243,8 +254,49 @@ public struct SettingsWindowView: View {
 
             Section {
                 Toggle("Launch OpenArcMouse at Login", isOn: $config.launchAtLogin)
+                    .onChange(of: config.launchAtLogin) { newValue in
+                        launchAtLoginFailed = false
+                        if #available(macOS 13.0, *) {
+                            let ok = AutoLaunchManager.updateLaunchAtLogin(enabled: newValue)
+                            launchAtLoginFailed = !ok
+                            if !ok {
+                                // Revert the toggle so the UI matches reality.
+                                config.launchAtLogin = !newValue
+                            }
+                        }
+                    }
+
+                if launchAtLoginFailed {
+                    Label("Could not register the login item. Quit OpenArcMouse, ensure it lives in /Applications, then try again.", systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundColor(.orange)
+                }
+
+                Toggle("Enable 3-Finger Gestures (Input Monitoring)", isOn: $config.inputMonitoringEnabled)
+                    .onChange(of: config.inputMonitoringEnabled) { _ in
+                        ArcSeizedDeviceDriver.shared.syncWithConfig()
+                    }
+
+                Text(config.inputMonitoringEnabled
+                     ? "Uses the Input Monitoring permission for the 3-finger gestures and the raw hardware events in the Live Event Monitor."
+                     : "Input Monitoring is OFF: the app will not ask for that permission. 3-finger gestures and raw hardware diagnostics are disabled. Natural scrolling and all Button-2 gestures keep working (they only need Accessibility).")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if !config.inputMonitoringEnabled && !driver.hasInputMonitoringPermission {
+                    // nothing to show — the feature is off
+                } else if config.inputMonitoringEnabled && !driver.hasInputMonitoringPermission {
+                    Button(action: {
+                        ArcSeizedDeviceDriver.shared.requestInputMonitoringPermission()
+                    }) {
+                        Label("Grant Input Monitoring...", systemImage: "exclamationmark.triangle.fill")
+                            .foregroundColor(.orange)
+                    }
+                    .buttonStyle(.borderless)
+                }
             } header: {
-                Text("System Startup")
+                Text("System Startup & Permissions")
                     .font(.headline)
             }
 

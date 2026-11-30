@@ -36,7 +36,7 @@ public struct AdvancedActionRow: View {
                     Text(entry.label)
                         .font(.headline)
                         .frame(width: 120, alignment: .leading)
-                        .onTapGesture { editingLabel = "" }
+                        .onTapGesture { editingLabel = entry.label }
                 }
 
                 Spacer()

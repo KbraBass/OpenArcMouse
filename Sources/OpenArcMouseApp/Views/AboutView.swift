@@ -3,14 +3,20 @@ import AppKit
 
 public struct AboutView: View {
     @State private var showingLicenseModal = false
-    @Environment(\.colorScheme) private var colorScheme
 
     private var appVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.3"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "dev"
     }
 
-    private var buildNumber: String {
-        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "4"
+    private var buildNumber: String? {
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String
+    }
+
+    private var versionText: String {
+        if let build = buildNumber, !build.isEmpty {
+            return "Version \(appVersion) (\(build))"
+        }
+        return "Version \(appVersion)"
     }
 
     private let mitLicenseText = """
@@ -43,8 +49,15 @@ public struct AboutView: View {
         VStack(spacing: 16) {
             Spacer().frame(height: 6)
 
-            // App Icon — swap between light and dark mode versions
-            iconView
+            // App Icon — the official bundle icon in both light and dark mode.
+            // (Keying this off the SwiftUI color scheme was unreliable inside
+            // a plain NSWindow and caused the wrong-mode icon to be shown.)
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 84, height: 84)
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .shadow(color: .black.opacity(0.18), radius: 6, x: 0, y: 3)
 
             // App Name & Version
             VStack(spacing: 4) {
@@ -52,7 +65,7 @@ public struct AboutView: View {
                     .font(.title2)
                     .fontWeight(.bold)
 
-                Text("Version \(appVersion) (\(buildNumber))")
+                Text(versionText)
                     .font(.subheadline)
                     .foregroundColor(.secondary)
             }
@@ -69,7 +82,7 @@ public struct AboutView: View {
             // Links
             VStack(spacing: 8) {
                 Button(action: {
-                    if let url = URL(string: "https://github.com/AlexandreSilva/OpenArcMouse") {
+                    if let url = URL(string: "https://github.com/KbraBass/OpenArcMouse") {
                         NSWorkspace.shared.open(url)
                     }
                 }) {
@@ -92,22 +105,6 @@ public struct AboutView: View {
         }
         .frame(minWidth: 320, maxWidth: 400)
         .padding(16)
-    }
-
-    // MARK: - Icon
-
-    /// Returns the appropriate icon asset name for the current color scheme.
-    private var iconName: String {
-        colorScheme == .dark ? "AppIconDark" : "AppIconLight"
-    }
-
-    private var iconView: some View {
-        Image(iconName, bundle: .main)
-            .resizable()
-            .aspectRatio(contentMode: .fit)
-            .frame(width: 84, height: 84)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .shadow(color: .black.opacity(colorScheme == .dark ? 0.35 : 0.18), radius: 6, x: 0, y: 3)
     }
 }
 

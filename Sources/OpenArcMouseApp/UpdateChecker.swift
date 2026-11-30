@@ -24,7 +24,9 @@ public final class UpdateChecker: ObservableObject {
     private init() {}
 
     public var currentVersion: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1.3"
+        // "0.0.0" keeps version comparison well-defined for dev builds that
+        // have no Info.plist.
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
     }
 
     /// Checks for updates against the GitHub Releases API.
