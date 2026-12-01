@@ -22,3 +22,6 @@ xcuserdata/
 
 # Temporary files & logs
 *.log
+
+# Editor
+.vscode/

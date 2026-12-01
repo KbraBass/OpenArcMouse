@@ -1,15 +1,24 @@
 import SwiftUI
 import ArcCore
 import ArcEngine
+import ArcHID
 
 public struct MenuBarContentView: View {
     @ObservedObject var config = ArcConfig.shared
     @ObservedObject var driver = ArcSeizedDeviceDriver.shared
+    @ObservedObject var watcher = DeviceWatcher.shared
     @ObservedObject var tapManager = EventTapManager.shared
 
     var openSettings: () -> Void
     var openMonitor: () -> Void
     var openAbout: () -> Void
+
+    /// The Arc Mouse counts as connected when the raw driver has seized it,
+    /// or when the sender-ID watcher sees it (covers the case where the user
+    /// disabled Input Monitoring in Settings).
+    private var isMouseConnected: Bool {
+        driver.isSeized || watcher.isConnected
+    }
 
     public init(openSettings: @escaping () -> Void, openMonitor: @escaping () -> Void, openAbout: @escaping () -> Void) {
         self.openSettings = openSettings
@@ -22,9 +31,9 @@ public struct MenuBarContentView: View {
             // Status Header
             HStack {
                 Circle()
-                    .fill(driver.isSeized ? Color.green : Color.gray)
+                    .fill(isMouseConnected ? Color.green : Color.gray)
                     .frame(width: 8, height: 8)
-                Text(driver.isSeized ? (driver.deviceName.isEmpty ? "Microsoft Arc Mouse" : driver.deviceName) : "Arc Mouse Disconnected")
+                Text(isMouseConnected ? (driver.deviceName.isEmpty ? "Microsoft Arc Mouse" : driver.deviceName) : "Arc Mouse Disconnected")
                     .font(.subheadline)
                     .bold()
             }
@@ -89,7 +98,7 @@ public struct MenuBarContentView: View {
                 .padding(.horizontal, 10)
             }
 
-            if !driver.hasInputMonitoringPermission {
+            if config.inputMonitoringEnabled && !driver.hasInputMonitoringPermission {
                 Button(action: {
                     driver.requestInputMonitoringPermission()
                 }) {

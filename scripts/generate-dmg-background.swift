@@ -54,7 +54,7 @@ if let gradient = CGGradient(colorsSpace: colorSpace, colors: gradientColors, lo
 }
 
 // 2. Large, Heavily Discolored Logo Watermark
-let iconUrl = URL(fileURLWithPath: "Resources/AppIcon.png")
+let iconUrl = URL(fileURLWithPath: "Resources/AppIconLight.png")
 if let image = NSImage(contentsOf: iconUrl),
    let tiffData = image.tiffRepresentation,
    let ciImage = CIImage(data: tiffData) {

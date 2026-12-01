@@ -69,10 +69,12 @@ public final class EventTapManager: ObservableObject {
             return
         }
 
-        // Tap scrollWheel and right-mouse events (for Button-2 modifier gestures)
+        // Tap scrollWheel, right-mouse (Button 2), and left-mouse (Button 1) events
         let mask: CGEventMask = (1 << CGEventType.scrollWheel.rawValue) |
                                 (1 << CGEventType.rightMouseDown.rawValue) |
-                                (1 << CGEventType.rightMouseUp.rawValue)
+                                (1 << CGEventType.rightMouseUp.rawValue) |
+                                (1 << CGEventType.leftMouseDown.rawValue) |
+                                (1 << CGEventType.leftMouseUp.rawValue)
 
         let context = Unmanaged.passUnretained(self).toOpaque()
 
@@ -95,6 +97,14 @@ public final class EventTapManager: ObservableObject {
         self.isEnabled = true
     }
 
+    /// Re-enables the tap after macOS disables it (timeout under load, or
+    /// user-triggered). Called from the event-tap callback.
+    public func reenableTap() {
+        if let port = eventTapPort {
+            CGEvent.tapEnable(tap: port, enable: true)
+        }
+    }
+
     public func stopTap() {
         guard isEnabled, let port = eventTapPort else { return }
         CGEvent.tapEnable(tap: port, enable: false)
@@ -114,15 +124,18 @@ private func eventTapCallback(
     userInfo: UnsafeMutableRawPointer?
 ) -> Unmanaged<CGEvent>? {
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+        // Re-enable the tap in place. (Re-creating it here would be a no-op:
+        // startTap() bails out while `isEnabled` is still true, which would
+        // leave the tap permanently dead until an app restart.)
         if let userInfo = userInfo {
             let manager = Unmanaged<EventTapManager>.fromOpaque(userInfo).takeUnretainedValue()
-            manager.startTap()
+            manager.reenableTap()
         }
         return Unmanaged.passUnretained(event)
     }
 
     // Pass through our own synthetic events immediately (e.g. synthetic right click or spaces swipe)
-    if SmoothScrollEngine.isSyntheticEvent(event) {
+    if SyntheticEvents.isSyntheticEvent(event) {
         return Unmanaged.passUnretained(event)
     }
 
@@ -154,15 +167,24 @@ private func eventTapCallback(
             let loc = event.location
             let source = CGEventSource(stateID: .combinedSessionState)
             if let down = CGEvent(mouseEventSource: source, mouseType: .rightMouseDown, mouseCursorPosition: loc, mouseButton: .right) {
-                down.setIntegerValueField(.eventSourceUserData, value: SmoothScrollEngine.magicEventTag)
+                SyntheticEvents.tag(down)
                 down.post(tap: .cgSessionEventTap)
             }
             if let up = CGEvent(mouseEventSource: source, mouseType: .rightMouseUp, mouseCursorPosition: loc, mouseButton: .right) {
-                up.setIntegerValueField(.eventSourceUserData, value: SmoothScrollEngine.magicEventTag)
+                SyntheticEvents.tag(up)
                 up.post(tap: .cgSessionEventTap)
             }
             return nil
         }
+
+    case .leftMouseDown:
+        // Record Button 1 state for Button-1 + scroll gestures.
+        GestureEngine.shared.isButton1Down = true
+        return Unmanaged.passUnretained(event)
+
+    case .leftMouseUp:
+        GestureEngine.shared.isButton1Down = false
+        return Unmanaged.passUnretained(event)
 
     case .scrollWheel:
         let intDx = event.getIntegerValueField(.scrollWheelEventDeltaAxis2)
@@ -173,14 +195,24 @@ private func eventTapCallback(
         let fixedDy = event.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1)
         let rawDy = fixedDy != 0 ? fixedDy : Double(intDy)
 
-        // 1. If Button 2 is held: check for horizontal gesture (Switch Desktops)
+        // 0. If Button 2/3 is held: check for horizontal gesture (Switch Desktops)
         if GestureEngine.shared.handleHorizontalDelta(rawDx) {
             return nil // Suppress scroll event completely when switching desktops
         }
 
-        // 2. If Button 2 is held: check for vertical gesture (Mission Control / Apps)
+        // 0b. If Button 1 is held (no 2/3 modifier): Button-1 strip family
+        if GestureEngine.shared.handleButton1HorizontalDelta(rawDx) {
+            return nil // Suppress scroll event when a Button-1 strip gesture fires
+        }
+
+        // 1. If Button 2/3 is held: check for vertical gesture (Mission Control / Apps)
         if GestureEngine.shared.handleVerticalDelta(rawDy) {
             return nil // Suppress scroll event completely when triggering vertical gesture
+        }
+
+        // 1b. If Button 1 is held (no 2/3 modifier): Button-1 strip family
+        if GestureEngine.shared.handleButton1VerticalDelta(rawDy) {
+            return nil // Suppress scroll event when a Button-1 strip gesture fires
         }
 
         // 3. Normal Scrolling (Button 2 not held): Invert scroll in-place for Natural Scrolling
