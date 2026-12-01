@@ -2,6 +2,12 @@
 
 All notable changes to OpenArcMouse.
 
+## [0.2.1] — 2026-12-02
+
+Same feature set as 0.2.0, published under a new version: GitHub flagged the `v0.2.0` tag as used by an immutable release, which permanently blocks publishing a release under that tag, so the first public release ships as `v0.2.1` (build 7). No behavioral changes since 0.2.0.
+
+> Note: the `v0.2.0` tag still points to the same code, but no release is published under it.
+
 ## [0.2.0] — 2026-12-01
 
 ### Added

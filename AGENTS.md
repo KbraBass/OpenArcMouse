@@ -157,7 +157,7 @@ Any synthesized event injected back into the event stream is tagged with `Synthe
 5. **Release Versioning:**
    - Versioning follows SemVer (`MAJOR.MINOR.PATCH`).
    - Starting release: `0.1.0`.
-   - Current release: `0.2.0`.
+   - Current release: `0.2.1`.
    - The version can be passed dynamically to `scripts/build-app.sh` via the `VERSION` environment variable:
      ```bash
      VERSION="0.1.0" ./scripts/build-app.sh
