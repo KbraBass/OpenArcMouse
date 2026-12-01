@@ -40,6 +40,7 @@ OpenArcMouse is a native macOS background driver and gesture engine specifically
 │   │   ├── EventTapManager.swift        # CGEventTap session hook (.headInsertEventTap)
 │   │   ├── GestureEngine.swift          # Velocity, accumulator, & cooldown state machine
 │   │   ├── GestureDispatcher.swift      # Hotkey & synthesized event dispatch
+│   │   ├── SpaceSwitcher.swift          # System Events (osascript) space switching + SkyLight verification
 │   │   ├── SyntheticEvents.swift        # Synthetic event tagging helpers
 │   │   ├── ArcSeizedDeviceDriver.swift  # Direct raw IOHIDDevice input monitoring
 │   │   └── ArcEventMonitor.swift        # In-memory circular buffer for UI diagnostics
@@ -100,15 +101,33 @@ OpenArcMouse is a native macOS background driver and gesture engine specifically
    │ EventTapManager.swift│  CGEventTap (.headInsertEventTap, .cgSessionEventTap)
    └──────────────────────┘
               │
-      Is Right Button Held?
-      ├── YES ──► GestureEngine.swift ──► Swipe dx >= Threshold? ──► Switch Desktops
-      │                               ──► Swipe dy >= Threshold? ──► Mission Control
-      │                               (Suppresses scroll and right-click menu)
+      Is a Modifier Button Held?
+      ├── Button 2/3 (right/surface) ──► GestureEngine.swift (Button-2 family)
+      │       ├── Swipe dx >= Threshold? ──► Switch Desktops
+      │       └── Swipe dy >= Threshold? ──► Mission Control / Apps
+      │       (Suppresses scroll and right-click menu)
       │
-      └── NO  ──► Natural Scroll?
+      ├── Button 1 (left) ──► GestureEngine.swift (Button-1 strip family, off by default)
+      │       └── 4-direction strip swipes — same mechanics, independent actions/cooldowns
+      │
+      └── None ──► Natural Scroll?
                   ├── Invert scrollWheel deltaAxis1/2 directly in CGEvent
                   └── Pass modified event directly to native macOS display pipeline
 ```
+
+### Space Switching (System Events)
+
+`GestureDispatcher.switchSpace` does **not** rely on synthetic Ctrl+Arrow key
+injection — recent macOS ignores synthetic HID-level key events for the
+space-switch hotkey (the gesture "fires but does nothing"). Instead it runs
+`osascript -e 'tell application "System Events" to key code 123/124 using control down'`
+as a child process on a background queue, then verifies the active space
+actually changed via the private SkyLight `SLSGetActiveSpace` API
+(`SpaceSwitcher`, resolved at runtime with `dlopen`/`dlsym` so it degrades
+gracefully if Apple renames the symbol), retries once on failure, and finally
+falls back to synthetic key injection. This path needs the Apple Events TCC
+permission ("control System Events"), which Settings → General documents
+and can prompt for.
 
 ### Synthetic Event Tagging
 Any synthesized event injected back into the event stream is tagged with `SyntheticEvents.magicEventTag` in `eventSourceUserData`. The event tap immediately checks `SyntheticEvents.isSyntheticEvent(event)` and ignores it to avoid infinite recursion loops.
