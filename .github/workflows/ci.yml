@@ -10,10 +10,9 @@ on:
 jobs:
   build:
     name: Build & Validate App
-    # macos-14 (x86_64 pool) instead of macos-latest (arm64): the arm64
-    # hosted pool is intermittently out of capacity and jobs fail after a
-    # 15-minute queue timeout; the x86_64 pool is reliably available.
-    runs-on: macos-14
+    # The artifact is built universal (arm64 + x86_64) so it runs natively
+    # on both architectures regardless of the runner architecture.
+    runs-on: macos-latest
 
     steps:
       - name: Checkout Repository
