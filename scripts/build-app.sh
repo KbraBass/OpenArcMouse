@@ -29,8 +29,61 @@ rm -rf "$APP_DIR"
 mkdir -p "$MACOS_DIR"
 mkdir -p "$RESOURCES_DIR"
 
-# Copy binary
-cp ".build/release/OpenArcMouse" "$MACOS_DIR/OpenArcMouse"
+# Copy binary.
+# Product location varies between SwiftPM backends and toolchain versions:
+#   - legacy SwiftPM:            .build/release/            (single-arch) or
+#                                .build/<triple>/release/  (cross-arch)
+#   - XCBuild backend (Swift 6.2+/Xcode 26): .build/out/Products/Release/
+# Resolve the location via --show-bin-path, with a tree search as fallback.
+BIN_DIR="$(swift build -c release ${SWIFT_ARCH_ARGS} --show-bin-path 2>/dev/null | tail -1 || true)"
+[ -n "$BIN_DIR" ] || BIN_DIR=".build/release"
+BIN_PATH="$BIN_DIR/OpenArcMouse"
+
+if [ ! -f "$BIN_PATH" ]; then
+    echo "Binary not at $BIN_PATH — searching .build/ ..."
+    # Ask for at least the host arch; ARCHS may be empty for host builds.
+    WANTED_ARCHS="${ARCHS:-$(uname -m)}"
+    WANTED_COUNT=$(echo $WANTED_ARCHS | wc -w | tr -d ' ')
+    BEST_PATH=""
+    BEST_SCORE=0
+    BEST_RELEASE=0
+    BEST_DEPTH=999999
+    while IFS= read -r f; do
+        [ -f "$f" ] || continue
+        score=0
+        archs_list="$(lipo -archs "$f" 2>/dev/null || true)"
+        for a in $WANTED_ARCHS; do
+            case "$archs_list" in *"$a"*) score=$((score + 1));; esac
+        done
+        release=0
+        case "$f" in
+            */Release/* | */release/*) release=1 ;;
+        esac
+        # Rank candidates: more of the wanted archs > release over debug >
+        # shortest path (the real product dir over per-arch intermediates).
+        if [ "$score" -gt "$BEST_SCORE" ] ||
+           { [ "$score" -eq "$BEST_SCORE" ] && [ "$release" -gt "$BEST_RELEASE" ]; } ||
+           { [ "$score" -eq "$BEST_SCORE" ] && [ "$release" -eq "$BEST_RELEASE" ] && [ -n "$BEST_PATH" ] && [ ${#f} -lt "$BEST_DEPTH" ]; }; then
+            BEST_SCORE=$score
+            BEST_RELEASE=$release
+            BEST_PATH="$f"
+            BEST_DEPTH=${#f}
+        fi
+    done <<EOF_CANDIDATES
+$(find .build -type f -name OpenArcMouse -not -path "*dSYM*" 2>/dev/null)
+EOF_CANDIDATES
+    if [ "$BEST_SCORE" -eq "$WANTED_COUNT" ] && [ -n "$BEST_PATH" ]; then
+        BIN_PATH="$BEST_PATH"
+    else
+        echo "ERROR: could not locate a built OpenArcMouse binary containing [$WANTED_ARCHS]." >&2
+        echo "Candidates found under .build/:" >&2
+        find .build -type f -name OpenArcMouse 2>/dev/null >&2 || true
+        exit 1
+    fi
+fi
+
+echo "Using built binary: $BIN_PATH ($(lipo -archs "$BIN_PATH"))"
+cp "$BIN_PATH" "$MACOS_DIR/OpenArcMouse"
 
 # App Icon — dual appearance (light + dark) via a compiled asset catalog,
 # with a single-appearance (light) .icns fallback when actool is unavailable.
