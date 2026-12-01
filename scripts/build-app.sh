@@ -7,8 +7,15 @@ cd "$DIR"
 VERSION="${VERSION:-0.2.0}"
 BUILD_NUMBER="${BUILD_NUMBER:-6}"
 
+# Optional: build for specific architectures, e.g. ARCHS="arm64 x86_64" for a
+# universal binary. Default (empty): the host architecture.
+SWIFT_ARCH_ARGS=""
+for ARCH in ${ARCHS:-}; do
+    SWIFT_ARCH_ARGS="${SWIFT_ARCH_ARGS} --arch ${ARCH}"
+done
+
 echo "=== Building OpenArcMouse v${VERSION} (Release) ==="
-swift build -c release
+swift build -c release ${SWIFT_ARCH_ARGS}
 
 APP_NAME="OpenArcMouse.app"
 BUILD_DIR="$DIR/build"

@@ -10,7 +10,10 @@ on:
 jobs:
   build:
     name: Build & Validate App
-    runs-on: macos-latest
+    # macos-14 (x86_64 pool) instead of macos-latest (arm64): the arm64
+    # hosted pool is intermittently out of capacity and jobs fail after a
+    # 15-minute queue timeout; the x86_64 pool is reliably available.
+    runs-on: macos-14
 
     steps:
       - name: Checkout Repository

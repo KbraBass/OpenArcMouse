@@ -17,7 +17,11 @@ permissions:
 jobs:
   release:
     name: Build & Publish Release
-    runs-on: macos-latest
+    # macos-14 (x86_64 pool) instead of macos-latest (arm64): the arm64
+    # hosted pool is intermittently out of capacity and jobs fail after a
+    # 15-minute queue timeout; the x86_64 pool is reliably available. The
+    # artifact is built universal so it runs natively on both architectures.
+    runs-on: macos-14
 
     steps:
       - name: Checkout Repository
@@ -40,14 +44,17 @@ jobs:
       - name: Install Packaging Dependencies
         run: brew install create-dmg
 
-      - name: Build and Package OpenArcMouse.app
+      - name: Build and Package OpenArcMouse.app (universal: arm64 + x86_64)
         run: |
-          VERSION="${{ env.RELEASE_VERSION }}" ./scripts/build-app.sh
+          VERSION="${{ env.RELEASE_VERSION }}" ARCHS="arm64 x86_64" ./scripts/build-app.sh
 
-      - name: Verify App Bundle & Signature
+      - name: Verify App Bundle, Signature & Architectures
         run: |
           codesign -vvv --deep --strict build/OpenArcMouse.app
           plutil -p build/OpenArcMouse.app/Contents/Info.plist
+          ARCHS=$(lipo -archs build/OpenArcMouse.app/Contents/MacOS/OpenArcMouse)
+          echo "Binary architectures: $ARCHS"
+          [[ "$ARCHS" == *"arm64"* && "$ARCHS" == *"x86_64"* ]] || { echo "ERROR: expected a universal (arm64 + x86_64) binary"; exit 1; }
 
       - name: Create Styled DMG Package
         run: |

@@ -203,5 +203,5 @@ swift run arc-monitor
 ```
 
 ### CI / CD Workflows
-- `.github/workflows/ci.yml`: Runs on PRs and pushes to `main`. Verifies `swift build -c release` and packages the bundle on `macos-14`.
-- `.github/workflows/release.yml`: Runs on Git tags matching `v*` (e.g., `git tag v0.1.0 && git push origin v0.1.0`) or manual `workflow_dispatch`. Generates `OpenArcMouse-v<version>.zip`, computes SHA256, and publishes a GitHub Release.
+- `.github/workflows/ci.yml`: Runs on PRs and pushes to `main`. Verifies `swift build -c release` and packages the bundle. Uses `macos-14` (x86_64 pool) because the `macos-latest` (arm64) hosted pool is intermittently out of capacity and jobs fail after a 15-minute queue timeout.
+- `.github/workflows/release.yml`: Runs on Git tags matching `v*` (e.g., `git tag v0.1.0 && git push origin v0.1.0`) or manual `workflow_dispatch`. Builds a **universal** binary (`ARCHS="arm64 x86_64"`) so the release runs natively on Apple Silicon and Intel, generates `OpenArcMouse-v<version>.zip` + a styled DMG with SHA256 sums, and publishes a GitHub Release. Note: GitHub releases can end up **immutable** (assets cannot be added later) — if a release is published without assets, delete it and re-run the workflow rather than trying to upload to it.
