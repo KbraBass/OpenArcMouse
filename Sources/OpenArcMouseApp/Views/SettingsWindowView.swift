@@ -63,7 +63,7 @@ public struct SettingsWindowView: View {
     private var gesturesTab: some View {
         Form {
             Section {
-                Text("Hold Button 2 (Secondary / Right-Click) down with one finger, then swipe along the capacitive touch strip with another finger (e.g., hold Button 2 with your middle finger and swipe the strip with your index finger). Performing both actions with a single finger does not glide smoothly.")
+                Text("Hold Button 2 (Secondary / Right-Click) down with one finger, then swipe along the capacitive touch strip with another finger (e.g., hold Button 2 with your middle finger and swipe the strip with your index finger). Holding the capacitive surface button (Button 3) instead of Button 2 works the same way. Performing both actions with a single finger does not glide smoothly.")
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -135,30 +135,21 @@ public struct SettingsWindowView: View {
             }
 
             Section {
-                Toggle("Button 1 + Scroll", isOn: $config.button1ScrollEnabled)
-                if config.button1ScrollEnabled {
-                    actionPicker("Action:", selection: $config.button1ScrollAction)
-                }
-                Text("Hold the primary (left) button and scroll. Normal scrolling works as expected until the swipe threshold is reached, then triggers the chosen action.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            } header: {
-                Text("Button 1 + Scroll")
-                    .font(.headline)
-            }
+                Toggle("Button 1 + Touch Strip Gestures", isOn: $config.button1StripEnabled)
 
-            Section {
-                Toggle("Button 3 + Scroll", isOn: $config.button3ScrollEnabled)
-                if config.button3ScrollEnabled {
-                    actionPicker("Action:", selection: $config.button3ScrollAction)
+                if config.button1StripEnabled {
+                    Text("Hold the primary (left) button and swipe the capacitive strip — the same chord as the Button-2 family above, but with the left button. A plain left click is unaffected; scrolling passes through until a swipe is recognized. Note that the left click itself still registers where the cursor is when you press.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    actionPicker("Swipe Left:", selection: $config.button1StripLeftAction)
+                    actionPicker("Swipe Right:", selection: $config.button1StripRightAction)
+                    actionPicker("Swipe Up:", selection: $config.button1StripUpAction)
+                    actionPicker("Swipe Down:", selection: $config.button1StripDownAction)
                 }
-                Text("Hold the capacitive surface button (Button 3) and scroll to trigger an action. Requires the Arc Mouse to be connected.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             } header: {
-                Text("Button 3 + Scroll")
+                Text("Button 1 + Touch Strip")
                     .font(.headline)
             }
 
@@ -295,6 +286,26 @@ public struct SettingsWindowView: View {
                     }
                     .buttonStyle(.borderless)
                 }
+
+                Divider()
+
+                Toggle("Switch Spaces via System Events", isOn: $config.systemEventsSpaceSwitch)
+
+                Text(config.systemEventsSpaceSwitch
+                     ? "Space switching uses the System Events scripting helper, which works reliably on recent macOS. On first use, macOS may ask permission for OpenArcMouse to control System Events (Apple Events). If the space doesn't change, grant the permission below."
+                     : "Uses synthetic Ctrl+Arrow key events instead of System Events. On recent macOS these are frequently ignored, so space switching may not work — the System Events method is recommended.")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Button(action: {
+                    SpaceSwitcher.promptForAppleEventsPermission()
+                }) {
+                    Label("Ask for the System Events Permission...", systemImage: "checkmark.shield")
+                        .foregroundColor(.orange)
+                }
+                .buttonStyle(.borderless)
+                .help("Runs a harmless System Events query, which makes macOS show the Apple Events permission dialog if it hasn't been granted yet.")
             } header: {
                 Text("System Startup & Permissions")
                     .font(.headline)

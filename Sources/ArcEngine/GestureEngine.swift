@@ -24,18 +24,18 @@ public final class GestureEngine {
 
     // Per-family cooldowns (inertia filter).  Each gesture family keeps its
     // own trigger timestamp so a gesture in one family never suppresses
-    // scrolling for an unrelated family (e.g. a swipe must not eat
-    // Button-1+scroll events, and vice versa).
+    // scrolling for an unrelated family (e.g. a Button-2 swipe must not eat
+    // Button-1 strip events, and vice versa).
     private var lastSwipeFlickTime: TimeInterval = 0
-    private var lastButtonScrollTime: TimeInterval = 0
+    private var lastButton1SwipeTime: TimeInterval = 0
 
-    // Horizontal flick (Button-2 + Side swipe -> Toggle Desktops)
+    // Horizontal flick (Button-2/3 + Side swipe -> Toggle Desktops)
     private var horizontalAccumulator: Double = 0
     private var horizontalStartTime: TimeInterval = 0
     private let horizontalFlickThreshold: Double = 1.8
     private let flickMaxDuration: TimeInterval = 0.45
 
-    // Vertical swipe (Button-2 + Vertical swipe -> Mission Control / Apps)
+    // Vertical swipe (Button-2/3 + Vertical swipe -> Mission Control / Apps)
     private var verticalAccumulator: Double = 0
     private var verticalStartTime: TimeInterval = 0
     private let verticalFlickThreshold: Double = 2.0
@@ -45,60 +45,106 @@ public final class GestureEngine {
     private var lastClickTime: TimeInterval = 0
     private let doubleClickThreshold: TimeInterval = 0.38
 
-    // Button 1 / 3 + Scroll gesture state
-    private var buttonScrollAccumulator: Double = 0
-    private var buttonScrollStartTime: TimeInterval = 0
-    private let buttonScrollThreshold: Double = 2.0
-    private let buttonScrollMaxDuration: TimeInterval = 0.45
+    // Button 1 + touch strip swipe family (same chord mechanics as Button 2,
+    // but the left button is the modifier).  Kept fully separate from the
+    // Button-2 state so the two families never interfere.
+    private var button1HorizontalAccumulator: Double = 0
+    private var button1HorizontalStartTime: TimeInterval = 0
+    private var button1VerticalAccumulator: Double = 0
+    private var button1VerticalStartTime: TimeInterval = 0
+    private let button1SwipeThreshold: Double = 2.0
 
     private init() {}
 
-    // MARK: Button 1 / 3 + Scroll
+    // MARK: Button 1 + Touch Strip Swipes
 
-    /// Process scroll deltas while Button 1 or Button 3 is held.
+    /// Process horizontal strip deltas while Button 1 is held (and no
+    /// Button 2/3 modifier, which belongs to that family).
     ///
     /// Returns `true` only when the scroll must be suppressed: either a
-    /// button-scroll gesture just fired, or we are inside *that family's*
+    /// Button-1 strip gesture just fired, or we are inside *that family's*
     /// cooldown.  While the button is held but the threshold has not been
-    /// reached yet, returns `false` so normal scrolling keeps working.
-    public func handleButtonScroll(dx: Double, dy: Double) -> Bool {
+    /// reached yet, returns `false` so scrolling keeps working normally.
+    public func handleButton1HorizontalDelta(_ dx: Double) -> Bool {
         let config = ArcConfig.shared
-        let button1 = config.button1ScrollEnabled && isButton1Down
-        let button3 = config.button3ScrollEnabled && isButton3Down
-        guard button1 || button3 else { return false }
+        guard config.button1StripEnabled, isButton1Down, !isModifierButtonHeld else { return false }
 
         let now = Date().timeIntervalSince1970
         let cooldown = max(0.1, config.gestureCooldownMs / 1000.0)
-
-        // Cooldown: swallow residual momentum ticks after a button-scroll gesture fired.
-        if now - lastButtonScrollTime < cooldown {
-            buttonScrollAccumulator = 0
+        if now - lastButton1SwipeTime < cooldown {
+            button1HorizontalAccumulator = 0
             return true
         }
 
-        let magnitude = abs(dx) + abs(dy)
-        if magnitude < 0.15 { return false }  // tiny movement, let it through
+        if abs(dx) < 0.15 { return false }
 
-        // Reset window if duration exceeded (new gesture)
-        if now - buttonScrollStartTime > buttonScrollMaxDuration {
-            buttonScrollAccumulator = 0
-            buttonScrollStartTime = now
+        if now - button1HorizontalStartTime > flickMaxDuration {
+            button1HorizontalAccumulator = 0
+            button1HorizontalStartTime = now
         }
 
-        buttonScrollAccumulator += magnitude
+        button1HorizontalAccumulator += dx
 
-        // Threshold reached → fire gesture
-        if buttonScrollAccumulator >= buttonScrollThreshold {
-            let action = button1 ? config.button1ScrollAction : config.button3ScrollAction
+        if abs(button1HorizontalAccumulator) >= button1SwipeThreshold {
+            let isLeft = button1HorizontalAccumulator < 0
+            let action = isLeft ? config.button1StripLeftAction : config.button1StripRightAction
             if action != .none {
+                didPerformGesture = true
                 GestureDispatcher.dispatch(action)
-                lastButtonScrollTime = now
+                lastButton1SwipeTime = now
             }
-            buttonScrollAccumulator = 0
-            return true  // suppress this scroll event
+            button1HorizontalAccumulator = 0
+            button1VerticalAccumulator = 0
+            return true
         }
 
-        // Not yet at threshold → let normal scroll through
+        return false
+    }
+
+    /// Process vertical strip deltas while Button 1 is held (and no
+    /// Button 2/3 modifier). Same semantics as `handleHorizontalDelta`.
+    public func handleButton1VerticalDelta(_ dy: Double) -> Bool {
+        let config = ArcConfig.shared
+        guard config.button1StripEnabled, isButton1Down, !isModifierButtonHeld else { return false }
+
+        let now = Date().timeIntervalSince1970
+        let cooldown = max(0.1, config.gestureCooldownMs / 1000.0)
+        if now - lastButton1SwipeTime < cooldown {
+            button1VerticalAccumulator = 0
+            return true
+        }
+
+        if abs(dy) < 0.15 { return false }
+
+        if now - button1VerticalStartTime > flickMaxDuration {
+            button1VerticalAccumulator = 0
+            button1VerticalStartTime = now
+        }
+
+        button1VerticalAccumulator += dy
+
+        if button1VerticalAccumulator >= button1SwipeThreshold {
+            if config.button1StripUpAction != .none {
+                didPerformGesture = true
+                GestureDispatcher.dispatch(config.button1StripUpAction)
+                lastButton1SwipeTime = now
+            }
+            button1VerticalAccumulator = 0
+            button1HorizontalAccumulator = 0
+            return true
+        }
+
+        if button1VerticalAccumulator <= -button1SwipeThreshold {
+            if config.button1StripDownAction != .none {
+                didPerformGesture = true
+                GestureDispatcher.dispatch(config.button1StripDownAction)
+                lastButton1SwipeTime = now
+            }
+            button1VerticalAccumulator = 0
+            button1HorizontalAccumulator = 0
+            return true
+        }
+
         return false
     }
 

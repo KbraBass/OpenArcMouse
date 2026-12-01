@@ -7,7 +7,7 @@ public final class ArcConfig: ObservableObject {
 
     // MARK: - Keys
 
-    private let kConfigVersion = "arc_config_version_v7"
+    private let kConfigVersion = "arc_config_version_v8"
     private let kNaturalScroll = "arc_natural_scroll"
     private let kHorizontalFlickEnabled = "arc_horizontal_flick_enabled"
     private let kFlickLeftAction = "arc_flick_left_action"
@@ -18,6 +18,14 @@ public final class ArcConfig: ObservableObject {
     private let kSwipeDownAction = "arc_swipe_down_action"
     private let kGestureCooldownMs = "arc_gesture_cooldown_ms"
     private let kThreeFingerDoubleTapAction = "arc_three_finger_double_tap_action"
+    private let kButton1StripEnabled = "arc_button1_strip_enabled"
+    private let kButton1StripLeftAction = "arc_button1_strip_left_action"
+    private let kButton1StripRightAction = "arc_button1_strip_right_action"
+    private let kButton1StripUpAction = "arc_button1_strip_up_action"
+    private let kButton1StripDownAction = "arc_button1_strip_down_action"
+    private let kSystemEventsSpaceSwitch = "arc_system_events_space_switch"
+    // Retired in v8 (Button 1/3 + Scroll, replaced by the Button 1 strip family).
+    // Kept only so the v8 migration can delete them from existing user defaults.
     private let kButton1ScrollEnabled = "arc_button1_scroll_enabled"
     private let kButton1ScrollAction = "arc_button1_scroll_action"
     private let kButton3ScrollEnabled = "arc_button3_scroll_enabled"
@@ -76,24 +84,40 @@ public final class ArcConfig: ObservableObject {
         didSet { ArcConfig.saveAction(threeFingerDoubleTapAction, forKey: kThreeFingerDoubleTapAction) }
     }
 
-    /// Button 1 (primary) + scroll gesture. Disabled by default.
-    @Published public var button1ScrollEnabled: Bool {
-        didSet { defaults.set(button1ScrollEnabled, forKey: kButton1ScrollEnabled) }
+    /// Master switch for the Button 1 (primary) + touch strip gesture family
+    /// (the same chord mechanics as Button 2, but using the left button).
+    /// Disabled by default: holding the left button is a normal click.
+    @Published public var button1StripEnabled: Bool {
+        didSet { defaults.set(button1StripEnabled, forKey: kButton1StripEnabled) }
     }
 
-    @Published public var button1ScrollAction: GestureAction = .none {
-        didSet { ArcConfig.saveAction(button1ScrollAction, forKey: kButton1ScrollAction) }
+    /// Button 1 + horizontal strip swipe, leftward.
+    @Published public var button1StripLeftAction: GestureAction = .switchSpaceLeft {
+        didSet { ArcConfig.saveAction(button1StripLeftAction, forKey: kButton1StripLeftAction) }
     }
 
-    /// Button 3 (capacitive surface) + scroll gesture. Requires Input
-    /// Monitoring to be enabled (Button 3 state comes from the raw HID stream).
-    /// Disabled by default.
-    @Published public var button3ScrollEnabled: Bool {
-        didSet { defaults.set(button3ScrollEnabled, forKey: kButton3ScrollEnabled) }
+    /// Button 1 + horizontal strip swipe, rightward.
+    @Published public var button1StripRightAction: GestureAction = .switchSpaceRight {
+        didSet { ArcConfig.saveAction(button1StripRightAction, forKey: kButton1StripRightAction) }
     }
 
-    @Published public var button3ScrollAction: GestureAction = .none {
-        didSet { ArcConfig.saveAction(button3ScrollAction, forKey: kButton3ScrollAction) }
+    /// Button 1 + vertical strip swipe, upward.
+    @Published public var button1StripUpAction: GestureAction = .missionControl {
+        didSet { ArcConfig.saveAction(button1StripUpAction, forKey: kButton1StripUpAction) }
+    }
+
+    /// Button 1 + vertical strip swipe, downward.
+    @Published public var button1StripDownAction: GestureAction = .launchpad {
+        didSet { ArcConfig.saveAction(button1StripDownAction, forKey: kButton1StripDownAction) }
+    }
+
+    /// Space switching is performed with the System Events scripting helper
+    /// (`osascript`, i.e. an Apple Events call) instead of synthetic key
+    /// injection. Synthetic Ctrl+Arrow is unreliable/ignored by recent macOS,
+    /// while System Events works. Requires the "control System Events"
+    /// (Apple Events) permission on first use. Enabled by default.
+    @Published public var systemEventsSpaceSwitch: Bool {
+        didSet { defaults.set(systemEventsSpaceSwitch, forKey: kSystemEventsSpaceSwitch) }
     }
 
     /// Toggles the raw IOHID device driver, which powers the 3-finger gestures
@@ -223,14 +247,22 @@ public final class ArcConfig: ObservableObject {
             ArcConfig.setIfMissing(kSwipeUpEnabled, true, in: defaults)
             ArcConfig.setIfMissing(kSwipeDownEnabled, true, in: defaults)
             ArcConfig.setIfMissing(kGestureCooldownMs, 800.0, in: defaults)
-            ArcConfig.setIfMissing(kButton1ScrollEnabled, false, in: defaults)
-            ArcConfig.setIfMissing(kButton3ScrollEnabled, false, in: defaults)
+            ArcConfig.setIfMissing(kButton1StripEnabled, false, in: defaults)
+            ArcConfig.setIfMissing(kSystemEventsSpaceSwitch, true, in: defaults)
             ArcConfig.setIfMissing(kInputMonitoringEnabled, true, in: defaults)
             ArcConfig.setIfMissing(kLaunchAtLogin, true, in: defaults)
             ArcConfig.setIfMissing(kCheckForUpdatesOnLaunch, true, in: defaults)
             ArcConfig.setIfMissing(kHasPromptedForUpdates, false, in: defaults)
             ArcConfig.setIfMissing(kSeizureTestModeEnabled, false, in: defaults)
             ArcConfig.setIfMissing(ArcConfig.kAdvancedActionsKey, Data(), in: defaults)
+
+            // v8: the Button 1/3 + Scroll chord families were removed and
+            // replaced by the Button 1 + touch strip family. Delete the
+            // retired keys so they cannot be resurrected by a downgrade.
+            defaults.removeObject(forKey: kButton1ScrollEnabled)
+            defaults.removeObject(forKey: kButton1ScrollAction)
+            defaults.removeObject(forKey: kButton3ScrollEnabled)
+            defaults.removeObject(forKey: kButton3ScrollAction)
         }
         defaults.set(true, forKey: kConfigVersion)
 
@@ -250,11 +282,14 @@ public final class ArcConfig: ObservableObject {
 
         self.threeFingerDoubleTapAction = ArcConfig.loadAction(forKey: kThreeFingerDoubleTapAction, default: .missionControl)
 
-        self.button1ScrollEnabled = defaults.object(forKey: kButton1ScrollEnabled) as? Bool ?? false
-        self.button1ScrollAction = ArcConfig.loadAction(forKey: kButton1ScrollAction, default: .none)
+        self.button1StripEnabled = defaults.object(forKey: kButton1StripEnabled) as? Bool ?? false
 
-        self.button3ScrollEnabled = defaults.object(forKey: kButton3ScrollEnabled) as? Bool ?? false
-        self.button3ScrollAction = ArcConfig.loadAction(forKey: kButton3ScrollAction, default: .none)
+        self.button1StripLeftAction = ArcConfig.loadAction(forKey: kButton1StripLeftAction, default: .switchSpaceLeft)
+        self.button1StripRightAction = ArcConfig.loadAction(forKey: kButton1StripRightAction, default: .switchSpaceRight)
+        self.button1StripUpAction = ArcConfig.loadAction(forKey: kButton1StripUpAction, default: .missionControl)
+        self.button1StripDownAction = ArcConfig.loadAction(forKey: kButton1StripDownAction, default: .launchpad)
+
+        self.systemEventsSpaceSwitch = defaults.object(forKey: kSystemEventsSpaceSwitch) as? Bool ?? true
 
         self.inputMonitoringEnabled = defaults.object(forKey: kInputMonitoringEnabled) as? Bool ?? true
 

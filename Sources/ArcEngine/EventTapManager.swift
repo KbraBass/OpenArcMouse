@@ -195,19 +195,24 @@ private func eventTapCallback(
         let fixedDy = event.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1)
         let rawDy = fixedDy != 0 ? fixedDy : Double(intDy)
 
-        // 0. If Button 1 or Button 3 is held: check for a button-scroll gesture
-        if GestureEngine.shared.handleButtonScroll(dx: rawDx, dy: rawDy) {
-            return nil // Suppress scroll event completely when a button-scroll gesture fires
-        }
-
-        // 1. If Button 2 is held: check for horizontal gesture (Switch Desktops)
+        // 0. If Button 2/3 is held: check for horizontal gesture (Switch Desktops)
         if GestureEngine.shared.handleHorizontalDelta(rawDx) {
             return nil // Suppress scroll event completely when switching desktops
         }
 
-        // 2. If Button 2 is held: check for vertical gesture (Mission Control / Apps)
+        // 0b. If Button 1 is held (no 2/3 modifier): Button-1 strip family
+        if GestureEngine.shared.handleButton1HorizontalDelta(rawDx) {
+            return nil // Suppress scroll event when a Button-1 strip gesture fires
+        }
+
+        // 1. If Button 2/3 is held: check for vertical gesture (Mission Control / Apps)
         if GestureEngine.shared.handleVerticalDelta(rawDy) {
             return nil // Suppress scroll event completely when triggering vertical gesture
+        }
+
+        // 1b. If Button 1 is held (no 2/3 modifier): Button-1 strip family
+        if GestureEngine.shared.handleButton1VerticalDelta(rawDy) {
+            return nil // Suppress scroll event when a Button-1 strip gesture fires
         }
 
         // 3. Normal Scrolling (Button 2 not held): Invert scroll in-place for Natural Scrolling
