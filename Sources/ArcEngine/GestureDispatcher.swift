@@ -169,38 +169,106 @@ public struct GestureDispatcher {
 
     // MARK: - Low-level event helpers
 
-    /// Directly switches Desktop / Space on macOS with precise timed key transitions
+    /// Switches Desktop / Space on macOS.
+    ///
+    /// Recent macOS ignores synthetic Ctrl+Arrow posted at the HID level
+    /// (the gesture "fires but does nothing"), so the primary path is the
+    /// System Events scripting helper, which posts the combination through
+    /// the accessibility event path. The switch is then *verified* with the
+    /// SkyLight active-space query, retried once when the space did not
+    /// change (System Events is occasionally swallowed), and finally falls
+    /// back to legacy key injection.
+    ///
+    /// The whole sequence runs on a background queue: the helper process
+    /// blocks for 50–200 ms and must never stall the main run loop.
     public static func switchSpace(isLeft: Bool) {
-        let arrowKey: CGKeyCode = isLeft ? 123 : 124
+        let arrowKeyCode = isLeft ? SpaceSwitcher.ArrowKeyCode.left : SpaceSwitcher.ArrowKeyCode.right
+        // Read configuration on the main thread; the worker only uses locals.
+        let useSystemEvents = ArcConfig.shared.systemEventsSpaceSwitch
 
         DispatchQueue.global(qos: .userInteractive).async {
-            let source = CGEventSource(stateID: .hidSystemState)
+            let label = isLeft ? "Desktop Left" : "Desktop Right"
+            let before = SpaceSwitcher.activeSpaceID()
 
-            // 1. Press Ctrl key first (Key 59)
-            if let ctrlDown = CGEvent(keyboardEventSource: source, virtualKey: 59, keyDown: true) {
-                ctrlDown.flags = .maskControl
-                ctrlDown.post(tap: .cghidEventTap)
+            var switched = false
+            if useSystemEvents {
+                switched = Self.systemEventsSwitch(keyCode: arrowKeyCode, expectedBefore: before)
             }
 
-            usleep(40000)
-
-            // 2. Press Arrow Key down (with Ctrl active)
-            if let arrowDown = CGEvent(keyboardEventSource: source, virtualKey: arrowKey, keyDown: true) {
-                arrowDown.flags = .maskControl
-                arrowDown.post(tap: .cghidEventTap)
+            if !switched {
+                if useSystemEvents {
+                    ArcEventMonitor.shared.record(category: .gesture, detail: "System Events did not switch — trying key injection fallback")
+                }
+                postCtrlArrowHID(arrowKeyCode)
             }
 
-            usleep(60000)
+            if let before {
+                let after = SpaceSwitcher.activeSpaceID()
+                if let after {
+                    let note = after != before ? "" : " — space unchanged, check the Apple Events permission in Settings"
+                    ArcEventMonitor.shared.record(category: .gesture, detail: "Switched \(label)\(note)")
+                }
+            }
+        }
+    }
 
-            // 3. Release both simultaneously
-            if let arrowUp = CGEvent(keyboardEventSource: source, virtualKey: arrowKey, keyDown: false) {
-                arrowUp.flags = .maskControl
-                arrowUp.post(tap: .cghidEventTap)
+    /// Posts the switch via System Events and verifies the active space
+    /// actually changed, retrying the helper once when it was swallowed.
+    /// Returns `false` only when verification says the space never moved.
+    private static func systemEventsSwitch(keyCode: Int64, expectedBefore: Int64?) -> Bool {
+        for attempt in 1...2 {
+            guard SpaceSwitcher.postSystemEventsKey(keyCode: keyCode) else {
+                ArcEventMonitor.shared.record(category: .gesture, detail: "System Events call failed (attempt \(attempt)) — check the Apple Events permission")
+                return false
             }
-            if let ctrlUp = CGEvent(keyboardEventSource: source, virtualKey: 59, keyDown: false) {
-                ctrlUp.flags = []
-                ctrlUp.post(tap: .cghidEventTap)
+            // Give the WindowServer time to complete the transition.
+            usleep(450_000)
+
+            // When the private API is unavailable we cannot verify; trust
+            // the successful helper exit rather than double-firing.
+            guard let before = expectedBefore else { return true }
+            if let after = SpaceSwitcher.activeSpaceID() {
+                if after != before { return true }
+                if attempt == 1 {
+                    ArcEventMonitor.shared.record(category: .gesture, detail: "Space unchanged after System Events — retrying")
+                }
+            } else {
+                return true
             }
+        }
+        return false
+    }
+
+    /// Legacy synthetic Ctrl+Arrow key injection (HID level). Kept as the
+    /// last-resort fallback; on recent macOS this is often ignored.
+    private static func postCtrlArrowHID(_ arrowKey: Int64) {
+        let keyCode = CGKeyCode(arrowKey)
+        let source = CGEventSource(stateID: .hidSystemState)
+
+        // 1. Press Ctrl key first (Key 59)
+        if let ctrlDown = CGEvent(keyboardEventSource: source, virtualKey: 59, keyDown: true) {
+            ctrlDown.flags = .maskControl
+            ctrlDown.post(tap: .cghidEventTap)
+        }
+
+        usleep(40000)
+
+        // 2. Press Arrow Key down (with Ctrl active)
+        if let arrowDown = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true) {
+            arrowDown.flags = .maskControl
+            arrowDown.post(tap: .cghidEventTap)
+        }
+
+        usleep(60000)
+
+        // 3. Release both simultaneously
+        if let arrowUp = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false) {
+            arrowUp.flags = .maskControl
+            arrowUp.post(tap: .cghidEventTap)
+        }
+        if let ctrlUp = CGEvent(keyboardEventSource: source, virtualKey: 59, keyDown: false) {
+            ctrlUp.flags = []
+            ctrlUp.post(tap: .cghidEventTap)
         }
     }
 
