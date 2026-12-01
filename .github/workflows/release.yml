@@ -19,7 +19,8 @@ jobs:
     name: Build & Publish Release
     # The artifact is built universal (arm64 + x86_64) so it runs natively
     # on both architectures regardless of the runner architecture.
-    runs-on: macos-latest
+    # runs-on: macos-latest
+    runs-on: macos-26-intel
 
     steps:
       - name: Checkout Repository
