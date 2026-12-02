@@ -30,6 +30,11 @@ public struct SettingsWindowView: View {
                     Label("Gestures", systemImage: "hand.tap")
                 }
 
+            CustomDevicesView()
+                .tabItem {
+                    Label("Other Devices", systemImage: "computermouse")
+                }
+
             generalTab
                 .tabItem {
                     Label("General", systemImage: "gearshape")
@@ -71,20 +76,20 @@ public struct SettingsWindowView: View {
                 Toggle("Side Swipe (Switch Desktops / Spaces)", isOn: $config.horizontalFlickEnabled)
 
                 if config.horizontalFlickEnabled {
-                    actionPicker("Swipe Left:", selection: $config.flickLeftAction)
-                    actionPicker("Swipe Right:", selection: $config.flickRightAction)
+                    ActionPicker(title: "Swipe Left:", selection: $config.flickLeftAction)
+                    ActionPicker(title: "Swipe Right:", selection: $config.flickRightAction)
                 }
 
                 Toggle("Swipe Up (Mission Control)", isOn: $config.swipeUpEnabled)
 
                 if config.swipeUpEnabled {
-                    actionPicker("Swipe Up Action:", selection: $config.swipeUpAction)
+                    ActionPicker(title: "Swipe Up Action:", selection: $config.swipeUpAction)
                 }
 
                 Toggle("Swipe Down (Apps / App Drawer)", isOn: $config.swipeDownEnabled)
 
                 if config.swipeDownEnabled {
-                    actionPicker("Swipe Down Action:", selection: $config.swipeDownAction)
+                    ActionPicker(title: "Swipe Down Action:", selection: $config.swipeDownAction)
                 }
             } header: {
                 Text("Button-2 + Touch Strip Gestures")
@@ -123,7 +128,7 @@ public struct SettingsWindowView: View {
             }
 
             Section {
-                actionPicker("3-Finger Double-Click:", selection: $config.threeFingerDoubleTapAction)
+                ActionPicker(title: "3-Finger Double-Click:", selection: $config.threeFingerDoubleTapAction)
 
                 Text("Single click acts as standard native Middle-Click (Button 3). Double-clicking within 380ms triggers the selected action.")
                     .font(.caption)
@@ -143,10 +148,10 @@ public struct SettingsWindowView: View {
                         .foregroundColor(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
 
-                    actionPicker("Swipe Left:", selection: $config.button1StripLeftAction)
-                    actionPicker("Swipe Right:", selection: $config.button1StripRightAction)
-                    actionPicker("Swipe Up:", selection: $config.button1StripUpAction)
-                    actionPicker("Swipe Down:", selection: $config.button1StripDownAction)
+                    ActionPicker(title: "Swipe Left:", selection: $config.button1StripLeftAction)
+                    ActionPicker(title: "Swipe Right:", selection: $config.button1StripRightAction)
+                    ActionPicker(title: "Swipe Up:", selection: $config.button1StripUpAction)
+                    ActionPicker(title: "Swipe Down:", selection: $config.button1StripDownAction)
                 }
             } header: {
                 Text("Button 1 + Touch Strip")
@@ -179,38 +184,6 @@ public struct SettingsWindowView: View {
             }
         }
         .formStyle(.grouped)
-    }
-
-    /// A reusable picker over the preset `GestureAction`s plus any configured
-    /// advanced actions.  Each advanced entry is listed as
-    /// "Advanced <N>: <action name>" so the user can see which action it points to.
-    private func actionPicker(_ title: String, selection: Binding<GestureAction>) -> some View {
-        Picker(title, selection: selection) {
-            // Preset actions (excluding .none and .advanced)
-            ForEach(GestureAction.presets.filter { $0 != .none }) { action in
-                Label(action.displayName, systemImage: action.iconName).tag(action)
-            }
-
-            // "None" at the bottom
-            Label("None", systemImage: GestureAction.none.iconName).tag(GestureAction.none)
-
-            // Spacer
-            Text("").frame(height: 4)
-
-            // Configured advanced actions — listed as separate options
-            // so the user can pick which advanced action a gesture should use
-            ForEach(config.advancedActions) { entry in
-                Label("Advanced \(entry.label): \(entry.action.displayName)",
-                      systemImage: entry.action.iconName)
-                    .tag(GestureAction.gestureAction(forAdvanced: entry.id))
-            }
-            // If no advanced actions are configured, show a non-selectable hint
-            if config.advancedActions.isEmpty {
-                Text("Add advanced actions below to configure them.")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-            }
-        }
     }
 
     private var generalTab: some View {
