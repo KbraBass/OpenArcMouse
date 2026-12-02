@@ -11,6 +11,7 @@ OpenArcMouse is a native macOS background driver and gesture engine specifically
 2. **Gesture recognition** using button chording (Holding Button 2 + swiping capacitive strip) to trigger macOS system actions (Spaces/Desktops switching, Mission Control, App Exposé).
 3. **Three-finger tap and double-click handling** via capacitive surface button events (Button 3).
 4. **Live Event Monitor** and Menu Bar configuration UI built with SwiftUI.
+5. **Optional binding of other mice** (beta, behind an explicit risk disclaimer) — the “Other Devices” settings tab can bind additional connected mice to the engine: independent natural scrolling, the Button-2/3 + swipe gesture families (per-device toggle), and mapped actions on extra buttons 4…8. The Microsoft Arc Mouse remains the only first-class device; the raw IOHID driver and 3-finger features stay Arc-only.
 
 ---
 
@@ -33,7 +34,8 @@ OpenArcMouse is a native macOS background driver and gesture engine specifically
 │   ├── ArcCore/                # Foundation data structures, configuration & models
 │   │   ├── ArcConfig.swift     # UserDefaults-persisted reactive configuration
 │   │   ├── ArcDevice.swift     # Device VID/PID definitions & matching predicates
-│   │   └── GestureAction.swift # Enumeration of configurable gesture actions
+│   │   ├── GestureAction.swift # Enumeration of configurable gesture actions
+│   │   └── CustomDevice.swift  # Custom device key + binding model (non-Arc mice)
 │   ├── ArcHID/                 # Low-level hardware monitoring & identification
 │   │   └── DeviceWatcher.swift # IOHIDManager & IORegistry hierarchy matching
 │   ├── ArcEngine/              # Core input processing, gestures & display pipeline
@@ -51,7 +53,9 @@ OpenArcMouse is a native macOS background driver and gesture engine specifically
 │           ├── MenuBarContentView.swift # Dropdown menu view
 │           ├── SettingsWindowView.swift # Multi-tab preferences window
 │           ├── AboutView.swift          # Developer info, repo link & MIT license modal
-│           └── EventMonitorWindowView.swift # Real-time event visualizer
+│           ├── EventMonitorWindowView.swift # Real-time event visualizer
+│           ├── CustomDevicesView.swift # Other Devices settings tab (disclaimer-gated)
+│           └── ActionPicker.swift      # Reusable gesture-action picker
 ├── Tools/
 │   ├── ArcInspect/             # Standalone CLI tool to probe raw IOHID elements
 │   └── ArcMonitor/             # Standalone CLI tool to stream scroll & button events
@@ -83,6 +87,9 @@ OpenArcMouse is a native macOS background driver and gesture engine specifically
   - Usage `0x0003`: Capacitive surface multi-finger press (Middle Click)
 - **Two-Finger Gesture Mechanics:** Gestures rely on button chording: holding physical Button 2 (Secondary Click) down with one finger (e.g. middle finger) and swiping the capacitive touch strip with another finger (e.g. index finger). Doing both with a single finger fails because friction and mechanical pressure prevent smooth gliding across the capacitive surface.
 
+### Custom (non-Arc) devices
+Arbitrary mice bound from the “Other Devices” settings tab are identified by `CustomDeviceKey` (`Sources/ArcCore/CustomDevice.swift`): the stable `"<vidhex>:<pidhex>"` form, falling back to `"name:<sanitized product name>"` when the VID/PID is unavailable. Bindings (device key, product name, transport, `gesturesEnabled` toggle, `buttonCount` 1…8, and `buttonActions` map for keys 4…8) persist in `ArcConfig`. Events are only ever managed for the Microsoft Arc Mouse or an explicitly bound device; every other device passes through untouched.
+
 ---
 
 ## 4. Event Processing Pipeline
@@ -93,15 +100,17 @@ OpenArcMouse is a native macOS background driver and gesture engine specifically
        (IOHIDEvent Stream)
               ▼
    ┌──────────────────────┐
-   │ DeviceWatcher.swift  │  Walks IORegistry to cache SenderIDs (filters out
-   └──────────────────────┘  trackpads, virtual mice, remote sessions)
+   │ DeviceWatcher.swift  │  Caches SenderIDs & device identities (Arc or bound
+   └──────────────────────┘  custom), publishes the connected-device list for
+                              the UI; gate: managedInfo(for:)
+
               │
               ▼
    ┌──────────────────────┐
-   │ EventTapManager.swift│  CGEventTap (.headInsertEventTap, .cgSessionEventTap)
-   └──────────────────────┘
+   │ EventTapManager.swift│  CGEventTap (.headInsertEventTap, .cgSessionEventTap);
+   └──────────────────────┘  gate: managedInfo(for:) → "Arc Mouse OR bound custom device"
               │
-      Is a Modifier Button Held?
+      Is a Modifier Button Held? / Extra Button Pressed?
       ├── Button 2/3 (right/surface) ──► GestureEngine.swift (Button-2 family)
       │       ├── Swipe dx >= Threshold? ──► Switch Desktops
       │       └── Swipe dy >= Threshold? ──► Mission Control / Apps
@@ -109,6 +118,9 @@ OpenArcMouse is a native macOS background driver and gesture engine specifically
       │
       ├── Button 1 (left) ──► GestureEngine.swift (Button-1 strip family, off by default)
       │       └── 4-direction strip swipes — same mechanics, independent actions/cooldowns
+      │
+      ├── Button 4…N (bound custom device, otherMouseDown) ──► binding.buttonActions[n]
+      │       (per-device extra-button dispatch; event always passes through)
       │
       └── None ──► Natural Scroll?
                   ├── Invert scrollWheel deltaAxis1/2 directly in CGEvent
@@ -152,7 +164,7 @@ Any synthesized event injected back into the event stream is tagged with `Synthe
    - This exact designated requirement ensures macOS TCC (Accessibility and Input Monitoring) permissions persist across app rebuilds. Never alter the bundle identifier `com.openarc.mouse` without updating all build and packaging scripts.
 
 4. **Pure Per-Device Targeting:**
-   - Never intercept or modify events without verifying `DeviceWatcher.shared.isArcMouseEvent(event)`. Events from Apple trackpads or other mice must pass through untouched.
+   - Never intercept or modify events without verifying `DeviceWatcher.shared.managedInfo(for: event)`. Events from the Microsoft Arc Mouse or a user-bound custom device are managed; events from any other device (trackpads, unbound mice, virtual mice, remote sessions) must pass through untouched.
 
 5. **Release Versioning:**
    - Versioning follows SemVer (`MAJOR.MINOR.PATCH`).

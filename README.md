@@ -23,9 +23,9 @@ The **Microsoft Arc Mouse** is an iconic portable mouse with an ultra-thin desig
 
 ## ✨ Features
 
-### 🔄 Independent Natural Scrolling (Arc Mouse Only)
-- Toggle natural scrolling **strictly** for the Microsoft Arc Mouse.
-- Your MacBook trackpad and any other connected mice retain their original scroll directions untouched.
+### 🔄 Independent Natural Scrolling (Managed Mice Only)
+- Toggle natural scrolling **strictly** for the Microsoft Arc Mouse and any mice you bind — never the trackpad.
+- Your MacBook trackpad and any *unbound* mice retain their original scroll directions untouched (bound devices follow the same toggle — see 🖱️ Other Mice).
 - Integrates directly into the macOS display pipeline for maximum responsiveness and smooth momentum.
 
 ### 🖐️ Gesture Engine (Touch Strip + Button Chording)
@@ -46,9 +46,15 @@ Because the Microsoft Arc Mouse transmits touch interactions as discrete HID whe
 - **Button 1 + Scroll / Button 3 + Scroll:** Hold the primary (or capacitive-surface) button and swipe to trigger any action you choose. Normal scrolling keeps working until the gesture threshold is reached.
 - **Advanced Action Editor:** Define your own actions — keyboard shortcuts, shell commands, launch any app, open URLs or files — and assign them to any gesture from the dropdowns.
 
+### 🖱️ Other Mice (Beta)
+- A new **“Other Devices”** settings tab, gated behind an explicit risk disclaimer you must accept (and can revoke at any time).
+- Bind **any connected mouse** to OpenArcMouse: independent natural scrolling, the Button-2 + swipe gesture families (per-device toggle), and mapped actions on extra physical buttons 4–8.
+- OpenArcMouse is designed and tested for the Microsoft Arc Mouse — other devices may work, but not every action is guaranteed on every mouse.
+- Devices you do **not** bind are never touched.
+
 ### ⚡ Low Overhead & Pure Per-Device Targeting
 - Intercepts events via a high-performance `CGEventTap` and `IOKit / IOHIDManager`.
-- Walks the `IORegistry` hierarchy to dynamically match Microsoft Arc Mouse sender IDs (`0x045E:0x0932`, `0x082F`, `0x082A`).
+- Walks the `IORegistry` hierarchy to dynamically match Microsoft Arc Mouse sender IDs (`0x045E:0x0932`, `0x082F`, `0x082A`), or a user-bound device (see 🖱️ Other Mice).
 - Completely ignores events from other input devices, adding zero input latency to your workflow.
 - Pure macOS menu bar agent (`LSUIElement = true`) with minimal CPU and memory usage.
 
@@ -107,7 +113,8 @@ Click the OpenArcMouse icon in your menu bar to open the menu; if a required per
 
 Open the menu bar icon and select **Settings...** to customize your experience:
 - **Scrolling Tab:** Toggle independent Natural Scrolling for the Arc Mouse.
-- **Gestures Tab:** Enable/disable specific gestures (swipe up/down/side, Button-1 & Button-3 + scroll), customize trigger actions (Mission Control, App Exposé, Spaces, Browser Back/Forward, custom advanced actions), and adjust the momentum cooldown filter (200ms – 2000ms).
+- **Gestures Tab:** Enable/disable specific gestures (swipe up/down/side, Button-1 + touch strip), customize trigger actions (Mission Control, App Exposé, Spaces, Browser Back/Forward, custom advanced actions), and adjust the momentum cooldown filter (200ms – 2000ms).
+- **Other Devices Tab (Beta):** Behind an explicit risk disclaimer, bind other connected mice to OpenArcMouse — independent natural scrolling, swipe gestures (per-device toggle), and mapped actions for extra buttons 4–8.
 - **General Tab:** View live device connection status, enable **Launch at Login** (`SMAppService`), and opt in/out of **Input Monitoring** (3-finger gestures & raw diagnostics).
 - **About Tab:** Inspect developer info, GitHub repository link, and the full MIT license.
 - **Live Event Monitor:** Real-time stream of hardware deltas, gestures, and connection events to test hardware sensitivity.
