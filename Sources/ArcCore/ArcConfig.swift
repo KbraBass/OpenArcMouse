@@ -7,7 +7,7 @@ public final class ArcConfig: ObservableObject {
 
     // MARK: - Keys
 
-    private let kConfigVersion = "arc_config_version_v9"
+    private let kConfigVersion = "arc_config_version_v10"
     private let kNaturalScroll = "arc_natural_scroll"
     private let kHorizontalFlickEnabled = "arc_horizontal_flick_enabled"
     private let kFlickLeftAction = "arc_flick_left_action"
