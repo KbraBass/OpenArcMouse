@@ -25,7 +25,7 @@ The **Microsoft Arc Mouse** is an iconic portable mouse with an ultra-thin desig
 
 ### 🔄 Independent Natural Scrolling (Managed Mice Only)
 - Toggle natural scrolling **strictly** for the Microsoft Arc Mouse and any mice you bind — never the trackpad.
-- Your MacBook trackpad and any *unbound* mice retain their original scroll directions untouched (bound devices follow the same toggle — see 🖱️ Other Mice).
+- Your MacBook trackpad and any *unbound* mice retain their original scroll directions untouched (bound devices have their own natural scrolling toggle, defaulting to the global one — see 🖱️ Other Mice).
 - Integrates directly into the macOS display pipeline for maximum responsiveness and smooth momentum.
 
 ### 🖐️ Gesture Engine (Touch Strip + Button Chording)
@@ -48,8 +48,9 @@ Because the Microsoft Arc Mouse transmits touch interactions as discrete HID whe
 
 ### 🖱️ Other Mice (Beta)
 - A new **“Other Devices”** settings tab, gated behind an explicit risk disclaimer you must accept (and can revoke at any time).
-- Bind **any connected mouse** to OpenArcMouse: independent natural scrolling, the Button-2 + swipe gesture families (per-device toggle), and mapped actions on extra physical buttons 4–8.
+- Bind **any connected mouse** to OpenArcMouse: its own natural scrolling toggle (independent of the Arc Mouse's), the Button-2 + swipe gesture families (per-device toggle), and mapped actions on physical buttons 2–8 — single click, double click, hold + scroll, and two-button chords.
 - OpenArcMouse is designed and tested for the Microsoft Arc Mouse — other devices may work, but not every action is guaranteed on every mouse.
+- For bound devices, your clicks and scrolls always pass through to macOS — only the swipe-gesture family may suppress an event; the new button actions simply fire alongside normal use. The disclaimer above covers all of this, including the chord actions.
 - Devices you do **not** bind are never touched.
 
 ### ⚡ Low Overhead & Pure Per-Device Targeting
@@ -114,7 +115,7 @@ Click the OpenArcMouse icon in your menu bar to open the menu; if a required per
 Open the menu bar icon and select **Settings...** to customize your experience:
 - **Scrolling Tab:** Toggle independent Natural Scrolling for the Arc Mouse.
 - **Gestures Tab:** Enable/disable specific gestures (swipe up/down/side, Button-1 + touch strip), customize trigger actions (Mission Control, App Exposé, Spaces, Browser Back/Forward, custom advanced actions), and adjust the momentum cooldown filter (200ms – 2000ms).
-- **Other Devices Tab (Beta):** Behind an explicit risk disclaimer, bind other connected mice to OpenArcMouse — independent natural scrolling, swipe gestures (per-device toggle), and mapped actions for extra buttons 4–8.
+- **Other Devices Tab (Beta):** Behind an explicit risk disclaimer, bind other connected mice to OpenArcMouse — per-device natural scrolling, swipe gestures (per-device toggle), and per-button actions (single click, double click, hold + scroll, two-button chords) on buttons 2–8.
 - **General Tab:** View live device connection status, enable **Launch at Login** (`SMAppService`), and opt in/out of **Input Monitoring** (3-finger gestures & raw diagnostics).
 - **About Tab:** Inspect developer info, GitHub repository link, and the full MIT license.
 - **Live Event Monitor:** Real-time stream of hardware deltas, gestures, and connection events to test hardware sensitivity.

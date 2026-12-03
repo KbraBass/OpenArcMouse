@@ -11,7 +11,7 @@ OpenArcMouse is a native macOS background driver and gesture engine specifically
 2. **Gesture recognition** using button chording (Holding Button 2 + swiping capacitive strip) to trigger macOS system actions (Spaces/Desktops switching, Mission Control, App Exposé).
 3. **Three-finger tap and double-click handling** via capacitive surface button events (Button 3).
 4. **Live Event Monitor** and Menu Bar configuration UI built with SwiftUI.
-5. **Optional binding of other mice** (beta, behind an explicit risk disclaimer) — the “Other Devices” settings tab can bind additional connected mice to the engine: independent natural scrolling, the Button-2/3 + swipe gesture families (per-device toggle), and mapped actions on extra buttons 4…8. The Microsoft Arc Mouse remains the only first-class device; the raw IOHID driver and 3-finger features stay Arc-only.
+5. **Optional binding of other mice** (beta, behind an explicit risk disclaimer) — the “Other Devices” settings tab can bind additional connected mice to the engine: per-device natural scrolling (independent of the Arc toggle), the Button-2/3 + swipe gesture families (per-device toggle), and mapped actions on buttons 2…8 — single click, double click, hold + scroll, and two-button chords. The Microsoft Arc Mouse remains the only first-class device; the raw IOHID driver and 3-finger features stay Arc-only.
 
 ---
 
@@ -88,7 +88,17 @@ OpenArcMouse is a native macOS background driver and gesture engine specifically
 - **Two-Finger Gesture Mechanics:** Gestures rely on button chording: holding physical Button 2 (Secondary Click) down with one finger (e.g. middle finger) and swiping the capacitive touch strip with another finger (e.g. index finger). Doing both with a single finger fails because friction and mechanical pressure prevent smooth gliding across the capacitive surface.
 
 ### Custom (non-Arc) devices
-Arbitrary mice bound from the “Other Devices” settings tab are identified by `CustomDeviceKey` (`Sources/ArcCore/CustomDevice.swift`): the stable `"<vidhex>:<pidhex>"` form, falling back to `"name:<sanitized product name>"` when the VID/PID is unavailable. Bindings (device key, product name, transport, `gesturesEnabled` toggle, `buttonCount` 1…8, and `buttonActions` map for keys 4…8) persist in `ArcConfig`. Events are only ever managed for the Microsoft Arc Mouse or an explicitly bound device; every other device passes through untouched. The Settings UI device list is built by permission-free IORegistry enumeration of mouse event services, using the same identity-walk rule as the event path.
+Arbitrary mice bound from the “Other Devices” settings tab are identified by `CustomDeviceKey` (`Sources/ArcCore/CustomDevice.swift`): the stable `"<vidhex>:<pidhex>"` form, falling back to `"name:<sanitized product name>"` when the VID/PID is unavailable. Bindings (device key, product name, transport, `gesturesEnabled` toggle, `buttonCount` 1…8, per-device `naturalScroll` override, `buttonActions`/`doubleClickActions`/`holdScrollActions` maps keyed by CG button number 2…8, and `chords`) persist in `ArcConfig` (config schema v10). Bindings saved by earlier versions still decode — every newer field falls back to its default, so existing bindings survive an upgrade with zero behavior change.
+
+Trigger model (bound custom devices only; the Arc Mouse never uses it): button numbering is the CG convention — 1=left, 2=right, 3=middle, 4…8=extra/side — and **Button 1 is never mapped** (always a plain left click, owned by the gesture engine); buttons above the declared `buttonCount` are ignored. All actions fire on real hardware events, and the trigger layer **never modifies or suppresses any event** — every click and scroll always passes through:
+- **Single click** — fires on mouse down with `clickCount == 1` (300 ms per-device cooldown).
+- **Double click** — fires on mouse down with `clickCount == 2` (300 ms cooldown); note the single action fires first, on press 1, so a double click triggers both.
+- **Chords** — an unordered pair of buttons (2…8, a≠b); fires on the down of the second button pressed while the other is held (300 ms cooldown).
+- **Hold + scroll** — fires on `scrollWheel` while a mapped button is held (500 ms per-button cooldown), evaluated after the swipe-gesture block so the gesture family takes precedence for Button 2.
+
+Per-device natural scrolling: `naturalScroll` is `Bool?` — `nil` means “follow the global (Arc) toggle”, so an untouched binding scrolls exactly as it did before the upgrade; the Arc Mouse always follows the global toggle.
+
+Events are only ever managed for the Microsoft Arc Mouse or an explicitly bound device; every other device passes through untouched. The Settings UI device list is built by permission-free IORegistry enumeration of mouse event services, using the same identity-walk rule as the event path.
 
 ---
 
@@ -120,11 +130,13 @@ Arbitrary mice bound from the “Other Devices” settings tab are identified by
       ├── Button 1 (left) ──► GestureEngine.swift (Button-1 strip family, off by default)
       │       └── 4-direction strip swipes — same mechanics, independent actions/cooldowns
       │
-      ├── Button 4…N (bound custom device, otherMouseDown) ──► binding.buttonActions[n]
-      │       (per-device extra-button dispatch; event always passes through)
+      ├── Buttons 2…8 (bound custom device) ──► per-button trigger layer
+      │       single/double (on mouse down) + hold+scroll (wheel while held) + two-button chords
+      │       (all events always pass through; Button 1 is never mapped)
       │
       └── None ──► Natural Scroll?
-                  ├── Invert scrollWheel deltaAxis1/2 directly in CGEvent
+                  ├── Invert scrollWheel deltaAxis1/2 directly in CGEvent (bound custom devices
+                  │       use their per-device override; nil = global Arc toggle)
                   └── Pass modified event directly to native macOS display pipeline
 ```
 
@@ -166,6 +178,7 @@ Any synthesized event injected back into the event stream is tagged with `Synthe
 
 4. **Pure Per-Device Targeting:**
    - Never intercept or modify events without verifying `DeviceWatcher.shared.managedInfo(for: event)`. Events from the Microsoft Arc Mouse or a user-bound custom device are managed; events from any other device (trackpads, unbound mice, virtual mice, remote sessions) must pass through untouched.
+   - The custom-device action layer (single/double/hold+scroll/chords) only fires mapped actions alongside normal pass-through — it **never suppresses or modifies an event**. Event suppression is reserved for the swipe-gesture families (Button-2/3 and Button-1 strip).
 
 5. **Release Versioning:**
    - Versioning follows SemVer (`MAJOR.MINOR.PATCH`).
