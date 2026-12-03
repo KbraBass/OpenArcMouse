@@ -88,7 +88,7 @@ OpenArcMouse is a native macOS background driver and gesture engine specifically
 - **Two-Finger Gesture Mechanics:** Gestures rely on button chording: holding physical Button 2 (Secondary Click) down with one finger (e.g. middle finger) and swiping the capacitive touch strip with another finger (e.g. index finger). Doing both with a single finger fails because friction and mechanical pressure prevent smooth gliding across the capacitive surface.
 
 ### Custom (non-Arc) devices
-Arbitrary mice bound from the “Other Devices” settings tab are identified by `CustomDeviceKey` (`Sources/ArcCore/CustomDevice.swift`): the stable `"<vidhex>:<pidhex>"` form, falling back to `"name:<sanitized product name>"` when the VID/PID is unavailable. Bindings (device key, product name, transport, `gesturesEnabled` toggle, `buttonCount` 1…8, and `buttonActions` map for keys 4…8) persist in `ArcConfig`. Events are only ever managed for the Microsoft Arc Mouse or an explicitly bound device; every other device passes through untouched.
+Arbitrary mice bound from the “Other Devices” settings tab are identified by `CustomDeviceKey` (`Sources/ArcCore/CustomDevice.swift`): the stable `"<vidhex>:<pidhex>"` form, falling back to `"name:<sanitized product name>"` when the VID/PID is unavailable. Bindings (device key, product name, transport, `gesturesEnabled` toggle, `buttonCount` 1…8, and `buttonActions` map for keys 4…8) persist in `ArcConfig`. Events are only ever managed for the Microsoft Arc Mouse or an explicitly bound device; every other device passes through untouched. The Settings UI device list is built by permission-free IORegistry enumeration of mouse event services, using the same identity-walk rule as the event path.
 
 ---
 
@@ -102,7 +102,8 @@ Arbitrary mice bound from the “Other Devices” settings tab are identified by
    ┌──────────────────────┐
    │ DeviceWatcher.swift  │  Caches SenderIDs & device identities (Arc or bound
    └──────────────────────┘  custom), publishes the connected-device list for
-                              the UI; gate: managedInfo(for:)
+                              the UI (IORegistry-enumerated, independent of Input
+                              Monitoring permission); gate: managedInfo(for:)
 
               │
               ▼

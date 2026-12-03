@@ -51,6 +51,13 @@ public final class DeviceWatcher: ObservableObject {
         let isArc: Bool
     }
 
+    /// A resolved device identity plus the registry properties used for the Settings UI display.
+    private struct ResolvedDevice {
+        let identity: DeviceIdentity
+        let manufacturer: String  // from "Manufacturer", "" if absent
+        let transport: String     // from "Transport", "" if absent
+    }
+
     private var hidManager: IOHIDManager?
     public var onConnectionChanged: ((Bool) -> Void)?
 
@@ -163,48 +170,104 @@ public final class DeviceWatcher: ObservableObject {
     }
 
     /// Rebuilds the list of currently-connected, bindable pointing devices for the Settings UI.
-    /// The first-class Arc Mouse and Apple trackpads/touchpads are excluded; duplicate
-    /// deviceKeys (two identical mice) collapse to one entry. Does not touch
-    /// `arcMouseSenderIDs`, `isConnected`, or `deviceName`.
+    /// Enumerates the IORegistry directly (`IOHIDEventService` matching), so the list does
+    /// NOT depend on the TCC-gated IOHID manager, which fails to open without Input
+    /// Monitoring permission. The first-class Arc Mouse and Apple trackpads/touchpads are
+    /// excluded; duplicate deviceKeys (two identical mice) collapse to one entry. Does not
+    /// touch `arcMouseSenderIDs`, `isConnected`, or `deviceName`.
     public func refreshConnectedDevices() {
-        guard let manager = hidManager else { return }
+        guard let matching = IOServiceMatching("IOHIDEventService") as NSMutableDictionary? else { return }
+        var iterator: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator) == kIOReturnSuccess else { return }
 
-        let devices = IOHIDManagerCopyDevices(manager) as? [IOHIDDevice] ?? []
         var seenKeys = Set<String>()
         var rebuilt: [ConnectedDeviceInfo] = []
 
-        for device in devices {
-            let product = IOHIDDeviceGetProperty(device, kIOHIDProductKey as CFString) as? String ?? ""
-            let vendorId = (IOHIDDeviceGetProperty(device, kIOHIDVendorIDKey as CFString) as? NSNumber)?.intValue ?? 0
-            let productId = (IOHIDDeviceGetProperty(device, kIOHIDProductIDKey as CFString) as? NSNumber)?.intValue ?? 0
-            let manufacturer = IOHIDDeviceGetProperty(device, kIOHIDManufacturerKey as CFString) as? String ?? ""
-            let transport = IOHIDDeviceGetProperty(device, kIOHIDTransportKey as CFString) as? String ?? ""
+        var entry = IOIteratorNext(iterator)
+        while entry != 0 {
+            let next = IOIteratorNext(iterator)
 
-            // The Arc Mouse has its own first-class pipeline; trackpads are never bindable.
-            if ArcDeviceDefinition.isArcMouse(vendorId: vendorId, productId: productId, productName: product) {
-                continue
+            // Keep only mouse event services (Generic Desktop / Mouse).
+            let usagePage = IORegistryEntryCreateCFProperty(entry, "PrimaryUsagePage" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Int ?? 0
+            let usage = IORegistryEntryCreateCFProperty(entry, "PrimaryUsage" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Int ?? 0
+
+            if usagePage == 1 && usage == 2 {
+                // resolveDevice consumes `entry`'s reference on every exit path.
+                let resolved = resolveDevice(from: entry)
+                entry = 0 // reference already consumed; nothing left to release
+
+                if let resolved, !resolved.identity.isArc {
+                    // Trackpads are never bindable.
+                    let lowered = resolved.identity.product.lowercased()
+                    if !lowered.contains("trackpad") && !lowered.contains("touchpad") {
+                        let key = resolved.identity.key
+                        if !seenKeys.contains(key) {
+                            seenKeys.insert(key)
+                            rebuilt.append(ConnectedDeviceInfo(
+                                id: key,
+                                deviceKey: key,
+                                productName: resolved.identity.product,
+                                vendorName: resolved.manufacturer,
+                                transport: resolved.transport
+                            ))
+                        }
+                    }
+                }
             }
-            let lowered = product.lowercased()
-            if lowered.contains("trackpad") || lowered.contains("touchpad") {
-                continue
+
+            if entry != 0 {
+                IOObjectRelease(entry)
             }
-
-            let key = CustomDeviceKey.make(vendorId: vendorId, productId: productId, productName: product)
-            guard !seenKeys.contains(key) else { continue }
-            seenKeys.insert(key)
-
-            rebuilt.append(ConnectedDeviceInfo(
-                id: key,
-                deviceKey: key,
-                productName: product,
-                vendorName: manufacturer,
-                transport: transport
-            ))
+            entry = next
         }
+        IOObjectRelease(iterator)
 
         DispatchQueue.main.async {
             self.objectWillChange.send()
             self.connectedDevices = rebuilt
+        }
+    }
+
+    /// Walks up the service plane from `entry` (CONSUMES that reference), stopping at the
+    /// first level with non-zero "VendorID" or non-empty "Product". Returns nil when no
+    /// identity is found within the depth limit.
+    private func resolveDevice(from entry: io_registry_entry_t) -> ResolvedDevice? {
+        var current = entry
+        var depth = 0
+
+        while true {
+            if depth >= 8 {
+                IOObjectRelease(current)
+                return nil
+            }
+
+            let vid = IORegistryEntryCreateCFProperty(current, "VendorID" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Int ?? 0
+            let pid = IORegistryEntryCreateCFProperty(current, "ProductID" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Int ?? 0
+            let product = IORegistryEntryCreateCFProperty(current, "Product" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String ?? ""
+
+            if vid != 0 || !product.isEmpty {
+                let manufacturer = IORegistryEntryCreateCFProperty(current, "Manufacturer" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String ?? ""
+                let transport = IORegistryEntryCreateCFProperty(current, "Transport" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String ?? ""
+                let identity = DeviceIdentity(
+                    vendorId: vid,
+                    productId: pid,
+                    product: product,
+                    key: CustomDeviceKey.make(vendorId: vid, productId: pid, productName: product),
+                    isArc: ArcDeviceDefinition.isArcMouse(vendorId: vid, productId: pid, productName: product)
+                )
+                IOObjectRelease(current)
+                return ResolvedDevice(identity: identity, manufacturer: manufacturer, transport: transport)
+            }
+
+            var parent: io_registry_entry_t = 0
+            if IORegistryEntryGetParentEntry(current, kIOServicePlane, &parent) == kIOReturnSuccess {
+                IOObjectRelease(current)
+                current = parent
+                depth += 1
+            } else {
+                IOObjectRelease(current)
+                return nil
+            }
         }
     }
 
@@ -250,34 +313,12 @@ public final class DeviceWatcher: ObservableObject {
         }
 
         let matching = IORegistryEntryIDMatching(senderID) as NSMutableDictionary
-        var current = IOServiceGetMatchingService(kIOMainPortDefault, matching)
+        let entry = IOServiceGetMatchingService(kIOMainPortDefault, matching)
 
         var identity: DeviceIdentity?
-        while current != 0 {
-            let vid = IORegistryEntryCreateCFProperty(current, "VendorID" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Int ?? 0
-            let pid = IORegistryEntryCreateCFProperty(current, "ProductID" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Int ?? 0
-            let product = IORegistryEntryCreateCFProperty(current, "Product" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String ?? ""
-
-            if vid != 0 || !product.isEmpty {
-                identity = DeviceIdentity(
-                    vendorId: vid,
-                    productId: pid,
-                    product: product,
-                    key: CustomDeviceKey.make(vendorId: vid, productId: pid, productName: product),
-                    isArc: ArcDeviceDefinition.isArcMouse(vendorId: vid, productId: pid, productName: product)
-                )
-                IOObjectRelease(current)
-                break
-            }
-
-            var parent: io_registry_entry_t = 0
-            if IORegistryEntryGetParentEntry(current, kIOServicePlane, &parent) == kIOReturnSuccess {
-                IOObjectRelease(current)
-                current = parent
-            } else {
-                IOObjectRelease(current)
-                break
-            }
+        if entry != 0 {
+            // resolveDevice consumes `entry`'s reference on every exit path.
+            identity = resolveDevice(from: entry)?.identity
         }
 
         // Keep the existing Arc senderID set (and its status side effects) in sync.
