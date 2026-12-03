@@ -179,7 +179,8 @@ public final class EventTapManager: ObservableObject {
         guard !info.isArc,
               type == .rightMouseDown || type == .rightMouseUp ||
               type == .otherMouseDown || type == .otherMouseUp,
-              let n = buttonNumber(of: event) else { return }
+              let n = buttonNumber(of: event),
+              n <= binding.buttonCount else { return }
         let isDown = (type == .rightMouseDown || type == .otherMouseDown)
         var held = customHeldButtons[info.deviceKey] ?? []
         if isDown {
@@ -220,7 +221,7 @@ public final class EventTapManager: ObservableObject {
     fileprivate func handleHoldScroll(event: CGEvent, for info: ManagedEventInfo, binding: CustomDeviceBinding) {
         guard !info.isArc, let held = customHeldButtons[info.deviceKey] else { return }
         for (button, action) in binding.holdScrollActions
-        where action != .none && held.contains(button) {
+        where action != .none && button <= binding.buttonCount && held.contains(button) {
             if cooldownOK("\(info.deviceKey):holdScroll:\(button)", cooldown: 0.5) {
                 ArcEventMonitor.shared.record(category: .button, detail: "Hold Button \(button) + scroll (\(info.productName))")
                 ArcEventMonitor.shared.record(category: .gesture, detail: "Hold Button \(button) + scroll -> \(action.displayName)")
