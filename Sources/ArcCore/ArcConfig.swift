@@ -7,7 +7,7 @@ public final class ArcConfig: ObservableObject {
 
     // MARK: - Keys
 
-    private let kConfigVersion = "arc_config_version_v8"
+    private let kConfigVersion = "arc_config_version_v9"
     private let kNaturalScroll = "arc_natural_scroll"
     private let kHorizontalFlickEnabled = "arc_horizontal_flick_enabled"
     private let kFlickLeftAction = "arc_flick_left_action"
@@ -36,6 +36,8 @@ public final class ArcConfig: ObservableObject {
     private let kHasPromptedForUpdates = "arc_has_prompted_for_updates"
     private let kSeizureTestModeEnabled = "arc_seizure_test_mode_enabled"
     private static let kAdvancedActionsKey = "arc_advanced_actions"
+    private let kCustomDeviceDisclaimerAccepted = "arc_custom_device_disclaimer_accepted"
+    private static let kCustomDevicesKey = "arc_custom_devices"
 
     // MARK: - Published properties
 
@@ -133,6 +135,17 @@ public final class ArcConfig: ObservableObject {
         didSet { ArcConfig.saveAdvancedActions(advancedActions) }
     }
 
+    /// Whether the user accepted the non-Arc device disclaimer. Gates the
+    /// "Other Devices" feature behind an explicit acknowledgment.
+    @Published public var customDeviceDisclaimerAccepted: Bool {
+        didSet { defaults.set(customDeviceDisclaimerAccepted, forKey: kCustomDeviceDisclaimerAccepted) }
+    }
+
+    /// The list of non-Arc mice the user has bound to OpenArcMouse.
+    @Published public var customDevices: [CustomDeviceBinding] = [] {
+        didSet { ArcConfig.saveCustomDevices(customDevices) }
+    }
+
     @Published public var launchAtLogin: Bool {
         didSet { defaults.set(launchAtLogin, forKey: kLaunchAtLogin) }
     }
@@ -186,6 +199,31 @@ public final class ArcConfig: ObservableObject {
         advancedActions.first { $0.id == id }?.action
     }
 
+    // MARK: - Custom device helpers
+
+    /// Adds a binding for a non-Arc device. Duplicate deviceKeys are rejected; the existing
+    /// entry's id is returned instead.
+    @discardableResult
+    public func addCustomDevice(productName: String, transport: String?, deviceKey: String) -> UUID {
+        if let existing = customDevices.first(where: { $0.deviceKey == deviceKey }) { return existing.id }
+        let entry = CustomDeviceBinding(deviceKey: deviceKey, productName: productName, transport: transport)
+        customDevices.append(entry)
+        return entry.id
+    }
+
+    public func removeCustomDevice(id: UUID) {
+        customDevices.removeAll { $0.id == id }
+    }
+
+    public func updateCustomDevice(_ id: UUID, mutate: (inout CustomDeviceBinding) -> Void) {
+        guard let index = customDevices.firstIndex(where: { $0.id == id }) else { return }
+        mutate(&customDevices[index])
+    }
+
+    public func binding(forDeviceKey key: String) -> CustomDeviceBinding? {
+        customDevices.first { $0.deviceKey == key }
+    }
+
     // MARK: - Persistence helpers
 
     private static func saveAction(_ action: GestureAction, forKey key: String) {
@@ -228,6 +266,21 @@ public final class ArcConfig: ObservableObject {
         return []
     }
 
+    private static func saveCustomDevices(_ entries: [CustomDeviceBinding]) {
+        if let data = try? JSONEncoder().encode(entries) {
+            UserDefaults.standard.set(data, forKey: ArcConfig.kCustomDevicesKey)
+        }
+    }
+
+    private static func loadCustomDevices() -> [CustomDeviceBinding] {
+        let defaults = UserDefaults.standard
+        if let data = defaults.data(forKey: ArcConfig.kCustomDevicesKey),
+           let entries = try? JSONDecoder().decode([CustomDeviceBinding].self, from: data) {
+            return entries
+        }
+        return []
+    }
+
     /// Seeds a default value only when the key does not exist yet, so that
     /// upgrading from an older release never overwrites user choices.
     private static func setIfMissing(_ key: String, _ value: Any, in defaults: UserDefaults) {
@@ -255,6 +308,8 @@ public final class ArcConfig: ObservableObject {
             ArcConfig.setIfMissing(kHasPromptedForUpdates, false, in: defaults)
             ArcConfig.setIfMissing(kSeizureTestModeEnabled, false, in: defaults)
             ArcConfig.setIfMissing(ArcConfig.kAdvancedActionsKey, Data(), in: defaults)
+            ArcConfig.setIfMissing(kCustomDeviceDisclaimerAccepted, false, in: defaults)
+            ArcConfig.setIfMissing(ArcConfig.kCustomDevicesKey, Data(), in: defaults)
 
             // v8: the Button 1/3 + Scroll chord families were removed and
             // replaced by the Button 1 + touch strip family. Delete the
@@ -305,5 +360,7 @@ public final class ArcConfig: ObservableObject {
         self.checkForUpdatesOnLaunch = defaults.object(forKey: kCheckForUpdatesOnLaunch) as? Bool ?? true
         self.hasPromptedForUpdates = defaults.object(forKey: kHasPromptedForUpdates) as? Bool ?? false
         self.isSeizureTestModeEnabled = defaults.object(forKey: kSeizureTestModeEnabled) as? Bool ?? false
+        self.customDeviceDisclaimerAccepted = defaults.object(forKey: kCustomDeviceDisclaimerAccepted) as? Bool ?? false
+        self.customDevices = ArcConfig.loadCustomDevices()
     }
 }

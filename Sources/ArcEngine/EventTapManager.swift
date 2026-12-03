@@ -69,12 +69,15 @@ public final class EventTapManager: ObservableObject {
             return
         }
 
-        // Tap scrollWheel, right-mouse (Button 2), and left-mouse (Button 1) events
+        // Tap scrollWheel, right-mouse (Button 2), left-mouse (Button 1), and
+        // extra/side-mouse (Button 4+) events for bound custom devices
         let mask: CGEventMask = (1 << CGEventType.scrollWheel.rawValue) |
                                 (1 << CGEventType.rightMouseDown.rawValue) |
                                 (1 << CGEventType.rightMouseUp.rawValue) |
                                 (1 << CGEventType.leftMouseDown.rawValue) |
-                                (1 << CGEventType.leftMouseUp.rawValue)
+                                (1 << CGEventType.leftMouseUp.rawValue) |
+                                (1 << CGEventType.otherMouseDown.rawValue) |
+                                (1 << CGEventType.otherMouseUp.rawValue)
 
         let context = Unmanaged.passUnretained(self).toOpaque()
 
@@ -139,24 +142,53 @@ private func eventTapCallback(
         return Unmanaged.passUnretained(event)
     }
 
-    // Only process events originating strictly from the Microsoft Arc Mouse
-    guard DeviceWatcher.shared.isArcMouseEvent(event) else {
-        return Unmanaged.passUnretained(event)
-    }
-
     // If Test Mode is active (Mute Event Synthesis), pass everything through
     if ArcConfig.shared.isSeizureTestModeEnabled {
         return Unmanaged.passUnretained(event)
     }
 
+    // Only process events from managed devices: the first-class Microsoft Arc Mouse,
+    // or a user-bound custom mouse. Everything else (Apple trackpads, other mice,
+    // virtual/remote sessions) passes through untouched.
+    guard let info = DeviceWatcher.shared.managedInfo(for: event) else {
+        return Unmanaged.passUnretained(event)
+    }
+
+    let binding = info.isArc ? nil : ArcConfig.shared.binding(forDeviceKey: info.deviceKey)
+    let gesturesActive = info.isArc || (binding?.gesturesEnabled == true)
+
+    // Extra buttons (4+...8) on a bound custom device fire their bound action.
+    // The event ALWAYS passes through afterwards (apps like Firefox may use side buttons natively).
+    if let binding, type == .otherMouseDown {
+        let buttonNumber = Int(event.getIntegerValueField(.mouseEventButtonNumber))
+        if buttonNumber >= 4, buttonNumber <= binding.buttonCount,
+           let action = binding.buttonActions[buttonNumber], action != .none {
+            ArcEventMonitor.shared.record(category: .button, detail: "Custom Button \(buttonNumber) (\(info.productName))")
+            ArcEventMonitor.shared.record(category: .gesture, detail: "Custom Button \(buttonNumber) -> \(action.displayName)")
+            GestureDispatcher.dispatch(action)
+        }
+        return Unmanaged.passUnretained(event)
+    }
+    if type == .otherMouseUp {
+        return Unmanaged.passUnretained(event)
+    }
+
     switch type {
     case .rightMouseDown:
+        guard gesturesActive else { return Unmanaged.passUnretained(event) }
         // Record Button 2 state and withhold rightMouseDown so WindowServer doesn't lock out hotkeys
         GestureEngine.shared.isButton2Down = true
         GestureEngine.shared.didPerformGesture = false
         return nil // Suppress rightMouseDown until released or gesture performed
 
     case .rightMouseUp:
+        if !gesturesActive {
+            // The device never recorded a press, but clear any stale held state
+            // (e.g. its gesture binding was removed mid-press) so a stuck flag
+            // can never swallow scrolling or fire spurious gestures.
+            GestureEngine.shared.isButton2Down = false
+            return Unmanaged.passUnretained(event)
+        }
         GestureEngine.shared.isButton2Down = false
         if GestureEngine.shared.didPerformGesture {
             // A Button-2 gesture was performed (space switch or app launch) -> suppress context menu
@@ -179,10 +211,14 @@ private func eventTapCallback(
 
     case .leftMouseDown:
         // Record Button 1 state for Button-1 + scroll gestures.
-        GestureEngine.shared.isButton1Down = true
+        if gesturesActive {
+            GestureEngine.shared.isButton1Down = true
+        }
         return Unmanaged.passUnretained(event)
 
     case .leftMouseUp:
+        // Always clear: a stale held flag (binding toggled mid-press) could
+        // otherwise feed false Button-1 strip state into the gesture engine.
         GestureEngine.shared.isButton1Down = false
         return Unmanaged.passUnretained(event)
 
@@ -195,24 +231,26 @@ private func eventTapCallback(
         let fixedDy = event.getDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1)
         let rawDy = fixedDy != 0 ? fixedDy : Double(intDy)
 
-        // 0. If Button 2/3 is held: check for horizontal gesture (Switch Desktops)
-        if GestureEngine.shared.handleHorizontalDelta(rawDx) {
-            return nil // Suppress scroll event completely when switching desktops
-        }
+        if gesturesActive {
+            // 0. If Button 2/3 is held: check for horizontal gesture (Switch Desktops)
+            if GestureEngine.shared.handleHorizontalDelta(rawDx) {
+                return nil // Suppress scroll event completely when switching desktops
+            }
 
-        // 0b. If Button 1 is held (no 2/3 modifier): Button-1 strip family
-        if GestureEngine.shared.handleButton1HorizontalDelta(rawDx) {
-            return nil // Suppress scroll event when a Button-1 strip gesture fires
-        }
+            // 0b. If Button 1 is held (no 2/3 modifier): Button-1 strip family
+            if GestureEngine.shared.handleButton1HorizontalDelta(rawDx) {
+                return nil // Suppress scroll event when a Button-1 strip gesture fires
+            }
 
-        // 1. If Button 2/3 is held: check for vertical gesture (Mission Control / Apps)
-        if GestureEngine.shared.handleVerticalDelta(rawDy) {
-            return nil // Suppress scroll event completely when triggering vertical gesture
-        }
+            // 1. If Button 2/3 is held: check for vertical gesture (Mission Control / Apps)
+            if GestureEngine.shared.handleVerticalDelta(rawDy) {
+                return nil // Suppress scroll event completely when triggering vertical gesture
+            }
 
-        // 1b. If Button 1 is held (no 2/3 modifier): Button-1 strip family
-        if GestureEngine.shared.handleButton1VerticalDelta(rawDy) {
-            return nil // Suppress scroll event when a Button-1 strip gesture fires
+            // 1b. If Button 1 is held (no 2/3 modifier): Button-1 strip family
+            if GestureEngine.shared.handleButton1VerticalDelta(rawDy) {
+                return nil // Suppress scroll event when a Button-1 strip gesture fires
+            }
         }
 
         // 3. Normal Scrolling (Button 2 not held): Invert scroll in-place for Natural Scrolling

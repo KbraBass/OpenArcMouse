@@ -2,6 +2,12 @@
 
 All notable changes to OpenArcMouse.
 
+## [Unreleased]
+
+### Added
+- **Other Devices settings tab (Beta)** — behind an explicit risk disclaimer (persisted, revocable), bind arbitrary connected mice to the engine: independent natural scrolling, Button-2 + swipe gesture families (per-device toggle, on by default), and mapped actions for extra buttons 4–8 (user-selected button count, triggered on press). The Microsoft Arc Mouse remains the first-class default; 3-finger gestures and raw hardware diagnostics stay Arc-only.
+- Config storage migrated v8 → v9; existing settings are preserved.
+
 ## [0.2.1] — 2026-12-02
 
 Same feature set as 0.2.0, published under a new version: GitHub flagged the `v0.2.0` tag as used by an immutable release, which permanently blocks publishing a release under that tag, so the first public release ships as `v0.2.1` (build 7). No behavioral changes since 0.2.0.
