@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import CoreGraphics
 import ApplicationServices
 import Cocoa
@@ -14,6 +15,7 @@ public final class EventTapManager: ObservableObject {
     private var eventTapPort: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var permissionPollTimer: Timer?
+    private var connectedDevicesCancellable: AnyCancellable?
 
     /// Currently held buttons (2…8) per bound custom deviceKey, for the chord +
     /// hold-scroll triggers. Mutated only on the main run loop (the tap callback
@@ -26,6 +28,12 @@ public final class EventTapManager: ObservableObject {
     private init() {
         checkPermission()
         startPermissionPolling()
+
+        connectedDevicesCancellable = DeviceWatcher.shared.$connectedDevices
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] connected in
+                self?.pruneHeldButtons(connectedKeys: Set(connected.map(\.deviceKey)))
+            }
 
         if hasAccessibilityPermission {
             startTap()
@@ -150,10 +158,11 @@ public final class EventTapManager: ObservableObject {
         }
     }
 
-    /// CG mouse button number (1=left, 2=right, 3=middle, 4…8=extra/side), or nil for
-    /// left mouse / out-of-range values — the trigger layer only addresses buttons 2…8.
+    /// Maps CoreGraphics 0-based `.mouseEventButtonNumber` (0=left, 1=right, 2=middle,
+    /// 3…7=extra/side) to the 1-based physical button number used in CustomDeviceBinding
+    /// (1=left, 2=right, 3=middle, 4…8=extra/side). Returns nil for left mouse or out-of-range.
     private func buttonNumber(of event: CGEvent) -> Int? {
-        let n = Int(event.getIntegerValueField(.mouseEventButtonNumber))
+        let n = Int(event.getIntegerValueField(.mouseEventButtonNumber)) + 1
         guard (2...8).contains(n) else { return nil }
         return n
     }

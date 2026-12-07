@@ -8,6 +8,7 @@ public struct SettingsWindowView: View {
     @ObservedObject var driver = ArcSeizedDeviceDriver.shared
     @ObservedObject var watcher = DeviceWatcher.shared
     @State private var launchAtLoginFailed: Bool = false
+    @State private var isRevertingLaunchAtLogin: Bool = false
 
     /// The Arc Mouse is considered connected when the raw driver has seized it,
     /// or when the sender-ID watcher sees it (covers the case where the
@@ -219,11 +220,16 @@ public struct SettingsWindowView: View {
             Section {
                 Toggle("Launch OpenArcMouse at Login", isOn: $config.launchAtLogin)
                     .onChange(of: config.launchAtLogin) { newValue in
+                        if isRevertingLaunchAtLogin {
+                            isRevertingLaunchAtLogin = false
+                            return
+                        }
                         launchAtLoginFailed = false
                         if #available(macOS 13.0, *) {
                             let ok = AutoLaunchManager.updateLaunchAtLogin(enabled: newValue)
-                            launchAtLoginFailed = !ok
                             if !ok {
+                                launchAtLoginFailed = true
+                                isRevertingLaunchAtLogin = true
                                 // Revert the toggle so the UI matches reality.
                                 config.launchAtLogin = !newValue
                             }

@@ -1,6 +1,7 @@
 import Foundation
 import CoreGraphics
 import AppKit
+import IOKit.hidsystem
 
 // MARK: - Action sub-domains (internal helpers)
 
@@ -23,14 +24,15 @@ public enum MediaAction: String, CaseIterable, Codable {
     case nextTrack
     case previousTrack
 
-    public var mediaKeyCode: CGKeyCode {
+    /// HID `NX_KEYTYPE_*` constant used in `NX_SYSDEFINED` media key events.
+    public var nxKeyType: Int32 {
         switch self {
-        case .volumeUp: return 121
-        case .volumeDown: return 122
-        case .mute: return 123
-        case .playPause: return 164
-        case .nextTrack: return 165
-        case .previousTrack: return 166
+        case .volumeUp: return NX_KEYTYPE_SOUND_UP
+        case .volumeDown: return NX_KEYTYPE_SOUND_DOWN
+        case .mute: return NX_KEYTYPE_MUTE
+        case .playPause: return NX_KEYTYPE_PLAY
+        case .nextTrack: return NX_KEYTYPE_NEXT
+        case .previousTrack: return NX_KEYTYPE_PREVIOUS
         }
     }
 
@@ -103,7 +105,7 @@ public struct AdvancedActionEntry: Identifiable, Hashable, Codable {
     }
 
     /// Ensures the action is a concrete leaf type, not a self-reference.
-    private static func sanitizeAction(_ action: GestureAction) -> GestureAction {
+    static func sanitizeAction(_ action: GestureAction) -> GestureAction {
         // If someone accidentally sets .advanced(id:) as the entry's own action,
         // collapse it to .none to prevent infinite dispatch loops.
         if case .advanced = action {

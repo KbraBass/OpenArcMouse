@@ -35,6 +35,7 @@ public struct GestureDispatcher {
         case .advanced(let id):
             // Resolve the deferred advanced action from config at dispatch time.
             if let entry = ArcConfig.shared.advancedActions.first(where: { $0.id == id }) {
+                if case .advanced = entry.action { break }
                 dispatch(entry.action)
             }
         case .none:
@@ -93,7 +94,7 @@ public struct GestureDispatcher {
 
     private static func dispatchMedia(_ action: MediaAction) {
         ArcEventMonitor.shared.recordGesture(action: action.displayName)
-        postMediaKey(action.mediaKeyCode)
+        postMediaKey(action.nxKeyType)
     }
 
     // MARK: - Browser
@@ -105,7 +106,7 @@ public struct GestureDispatcher {
             postHotkey(modifierKey: 55, actionKey: 33, modifierFlag: .maskCommand)
         case .forward:
             ArcEventMonitor.shared.recordGesture(action: "Browser Forward")
-            postHotkey(modifierKey: 55, actionKey: 30, modifierFlag: .maskControl)
+            postHotkey(modifierKey: 55, actionKey: 30, modifierFlag: .maskCommand)
         }
     }
 
@@ -119,6 +120,7 @@ public struct GestureDispatcher {
     // MARK: - Shell
 
     private static func dispatchShell(_ type: ShellCommandType, _ cmd: String, _ args: [String]?) {
+        guard !cmd.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         ArcEventMonitor.shared.recordGesture(action: type == .shellScript ? "Shell: \(cmd)" : "Exec: \(cmd)")
         DispatchQueue.global(qos: .userInitiated).async {
             let process = Process()
@@ -144,26 +146,42 @@ public struct GestureDispatcher {
     // MARK: - Application / URL / File
 
     private static func dispatchLaunchApp(_ name: String) {
-        ArcEventMonitor.shared.recordGesture(action: "Launch App: \(name)")
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        ArcEventMonitor.shared.recordGesture(action: "Launch App: \(trimmed)")
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
-        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: name) {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: trimmed) {
             NSWorkspace.shared.openApplication(at: url, configuration: config, completionHandler: nil)
-        } else if let url = URL(string: "file:///Applications/\(name).app") {
-            NSWorkspace.shared.openApplication(at: url, configuration: config, completionHandler: nil)
+            return
+        }
+        let appName = trimmed.hasSuffix(".app") ? String(trimmed.dropLast(4)) : trimmed
+        let candidates = [
+            "/Applications/\(appName).app",
+            "/System/Applications/\(appName).app",
+            "/System/Applications/Utilities/\(appName).app",
+            (("~/Applications/\(appName).app") as NSString).expandingTildeInPath
+        ]
+        if let path = candidates.first(where: { FileManager.default.fileExists(atPath: $0) }) {
+            NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: path), configuration: config, completionHandler: nil)
+        } else {
+            NSWorkspace.shared.openApplication(at: URL(fileURLWithPath: "/Applications/\(appName).app"), configuration: config, completionHandler: nil)
         }
     }
 
     private static func dispatchOpenURL(_ urlStr: String) {
-        ArcEventMonitor.shared.recordGesture(action: "Open URL: \(urlStr)")
-        if let url = URL(string: urlStr) {
-            NSWorkspace.shared.open(url)
-        }
+        let trimmed = urlStr.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let url = URL(string: trimmed) else { return }
+        ArcEventMonitor.shared.recordGesture(action: "Open URL: \(trimmed)")
+        NSWorkspace.shared.open(url)
     }
 
     private static func dispatchOpenFile(_ path: String) {
-        ArcEventMonitor.shared.recordGesture(action: "Open File: \(path)")
-        let url = URL(fileURLWithPath: path)
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        ArcEventMonitor.shared.recordGesture(action: "Open File: \(trimmed)")
+        let expanded = (trimmed as NSString).expandingTildeInPath
+        let url = URL(fileURLWithPath: expanded)
         NSWorkspace.shared.open(url)
     }
 
@@ -296,17 +314,31 @@ public struct GestureDispatcher {
         }
     }
 
-    /// Posts a single media key event (volume, play/pause, etc.) to the session.
-    private static func postMediaKey(_ keyCode: CGKeyCode) {
+    /// Posts a single system-defined media key event (`NX_SYSDEFINED`) to the session.
+    private static func postMediaKey(_ nxKey: Int32) {
+        func makeMediaEvent(down: Bool) -> CGEvent? {
+            let flags = down ? 0xa00 : 0xb00
+            let data1 = Int((nxKey << 16) | Int32(flags))
+            return NSEvent.otherEvent(
+                with: .systemDefined,
+                location: .zero,
+                modifierFlags: NSEvent.ModifierFlags(rawValue: UInt(flags)),
+                timestamp: 0,
+                windowNumber: 0,
+                context: nil,
+                subtype: 8,
+                data1: data1,
+                data2: -1
+            )?.cgEvent
+        }
+
+        let downEvent = makeMediaEvent(down: true)
+        let upEvent = makeMediaEvent(down: false)
+
         DispatchQueue.global(qos: .userInteractive).async {
-            let source = CGEventSource(stateID: .hidSystemState)
-            if let down = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true) {
-                down.post(tap: .cghidEventTap)
-            }
+            downEvent?.post(tap: .cghidEventTap)
             usleep(15000)
-            if let up = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false) {
-                up.post(tap: .cghidEventTap)
-            }
+            upEvent?.post(tap: .cghidEventTap)
         }
     }
 

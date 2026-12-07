@@ -237,7 +237,7 @@ public struct AdvancedActionEditor: View {
                     .padding(.top, 2)
             }
 
-            Text("Common key codes: Return=36, Delete=48, Space=53, Tab=51, Arrows=123-126, F1-F12=117-95, A=0, S=1, D=2, F=3, H=4, G=5, Z=6, X=7, C=8, V=9")
+            Text("Common key codes: Return=36, Tab=48, Space=49, Delete=51, Esc=53, Arrows=123–126, A=0, S=1, D=2, F=3, H=4, G=5, Z=6, X=7, C=8, V=9")
                 .font(.caption2)
                 .foregroundColor(.secondary)
                 .lineLimit(2)
@@ -335,11 +335,12 @@ public struct AdvancedActionEditor: View {
         case 44: return "/"
         case 45: return "N"
         case 46: return "M"
-        case 48: return "Delete"
-        case 49: return "."
-        case 50: return ">"
-        case 51: return "Tab"
-        case 53: return "Space"
+        case 47: return "."
+        case 48: return "Tab"
+        case 49: return "Space"
+        case 50: return "`"
+        case 51: return "Delete"
+        case 53: return "Escape"
         case 55: return "Cmd"
         case 56: return "Option"
         case 57: return "Shift"
@@ -352,13 +353,23 @@ public struct AdvancedActionEditor: View {
         case 65: return "Alt (right)"
         case 67: return "Num"
         case 69: return "Help"
+        case 96: return "F5"
+        case 97: return "F6"
+        case 98: return "F7"
+        case 99: return "F3"
+        case 100: return "F8"
+        case 101: return "F9"
+        case 103: return "F11"
+        case 109: return "F10"
+        case 111: return "F12"
+        case 117: return "Fwd Delete"
+        case 118: return "F4"
+        case 120: return "F2"
+        case 122: return "F1"
         case 123: return "Left"
         case 124: return "Right"
         case 125: return "Down"
         case 126: return "Up"
-        case 117...122: return "F\(Int(code) - 116)"
-        case 114...116: return "F\(Int(code) - 111)"
-        case 95...99: return "F\(Int(code) - 94)"
         default: return "\(code)"
         }
     }

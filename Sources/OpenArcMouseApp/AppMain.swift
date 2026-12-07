@@ -18,6 +18,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Hide dock icon so it runs purely as a menu bar extra
         NSApp.setActivationPolicy(.accessory)
 
+        // Sync Launch at Login with macOS Login Items when running as an app bundle.
+        if #available(macOS 13.0, *), Bundle.main.bundleURL.pathExtension == "app" {
+            let desired = ArcConfig.shared.launchAtLogin
+            if AutoLaunchManager.isRegistered != desired {
+                let ok = AutoLaunchManager.updateLaunchAtLogin(enabled: desired)
+                if !ok && desired {
+                    ArcConfig.shared.launchAtLogin = false
+                }
+            }
+        }
+
         // Handle first-launch update prompt or automated launch check
         if !ArcConfig.shared.hasPromptedForUpdates {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
