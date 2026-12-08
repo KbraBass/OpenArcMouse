@@ -4,8 +4,8 @@ set -e
 DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )/.." && pwd )"
 cd "$DIR"
 
-VERSION="${VERSION:-0.3.1}"
-BUILD_NUMBER="${BUILD_NUMBER:-9}"
+VERSION="${VERSION:-0.3.2}"
+BUILD_NUMBER="${BUILD_NUMBER:-10}"
 
 # Optional: build for specific architectures, e.g. ARCHS="arm64 x86_64" for a
 # universal binary. Default (empty): the host architecture.

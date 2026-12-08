@@ -23,6 +23,7 @@ public struct CustomDevicesView: View {
                         .font(.caption)
                         .foregroundColor(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                        .padding(.vertical, 2)
                 }
             } else {
                 availableDevicesSection
@@ -46,6 +47,7 @@ public struct CustomDevicesView: View {
                 .font(.caption)
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 2)
         } header: {
             Text("About This Feature")
                 .font(.headline)
@@ -62,6 +64,7 @@ public struct CustomDevicesView: View {
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 2)
 
                 Button(action: {
                     config.customDeviceDisclaimerAccepted = true
@@ -252,6 +255,7 @@ public struct CustomDevicesView: View {
                 .font(.caption)
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 2)
         } header: {
             Text("Scope")
                 .font(.headline)

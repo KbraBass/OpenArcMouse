@@ -2,6 +2,12 @@
 
 All notable changes to OpenArcMouse.
 
+## [0.3.2] — 2026-12-08
+
+### Changed
+- **Settings window redesign:** Replaced the top `TabView` with a System-Settings-style vertical sidebar (icon + label navigation with pane title/description headers) for a more native macOS feel. The preferences window uses a System-Settings-style resize policy: fixed 760 pt width, freely resizable height (540 pt content minimum), with fullscreen/zoom and the non-functional sidebar collapse toggle disabled.
+- **Section text clipping fix:** The grouped-form section card slices the top line of an unpadded bare `Text` that is a section's first row; the Gestures tab's first section now starts with its control row, and text-first sections in `Other Devices` include explicit vertical padding so all explanatory copy stays readable.
+
 ## [0.3.1] — 2026-12-07
 
 ### Fixed

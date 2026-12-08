@@ -5,9 +5,10 @@ import ArcEngine
 import ArcHID
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private var settingsWindow: NSWindow?
     private var monitorWindow: NSWindow?
     private var aboutWindow: NSWindow?
+    private var settingsWindow: NSWindow?
+    private var settingsWindowDelegate: SettingsWindowDelegate?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Initialize device watcher, event tap, and hardware monitor
@@ -17,6 +18,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         // Hide dock icon so it runs purely as a menu bar extra
         NSApp.setActivationPolicy(.accessory)
+
+        #if DEBUG
+        // Debug hook: OAM_AUTO_OPEN_SETTINGS=1 opens the settings window on launch.
+        if ProcessInfo.processInfo.environment["OAM_AUTO_OPEN_SETTINGS"] == "1" {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+                self?.showSettingsWindow()
+            }
+        }
+        #endif
 
         // Sync Launch at Login with macOS Login Items when running as an app bundle.
         if #available(macOS 13.0, *), Bundle.main.bundleURL.pathExtension == "app" {
@@ -105,6 +115,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.monitorWindow = window
     }
 
+    /// Opens the preferences window, owned by us as a plain NSWindow so the
+    /// resize behavior can exactly mirror System Settings: the width is
+    /// locked (contentMin.width == contentMax.width) while the height stays
+    /// freely resizable. SwiftUI's `Settings` scene re-applies its own
+    /// window style after any NSWindow-level tweak, so it cannot express
+    /// one-axis resize reliably.
     func showSettingsWindow() {
         if let window = settingsWindow {
             window.makeKeyAndOrderFront(nil)
@@ -113,18 +129,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 580, height: 530),
+            contentRect: NSRect(x: 0, y: 0, width: 760, height: 620),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
         )
-        window.center()
-        window.title = "OpenArcMouse Preferences"
+        window.title = "OpenArcMouse Settings"
         window.contentView = NSHostingView(rootView: SettingsWindowView())
         window.isReleasedWhenClosed = false
+        // System-Settings-style resize policy: horizontally locked, vertically free.
+        let delegate = SettingsWindowDelegate(fixedWidth: 760)
+        window.delegate = delegate
+        settingsWindowDelegate = delegate
+        window.contentMinSize = NSSize(width: 760, height: 540)
+        window.contentMaxSize = NSSize(width: 760, height: CGFloat.greatestFiniteMagnitude)
+        window.collectionBehavior.insert(.fullScreenNone)
+        window.standardWindowButton(.zoomButton)?.isEnabled = false
+        window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-        self.settingsWindow = window
+        settingsWindow = window
+    }
+}
+
+/// Enforces the System-Settings-style one-axis resize policy on the
+/// preferences window: the width is locked, the height stays free.
+/// `contentMaxSize` alone does not constrain programmatic/AX resizes, but
+/// the resize delegate hook does.
+final class SettingsWindowDelegate: NSObject, NSWindowDelegate {
+    private let fixedWidth: CGFloat
+
+    init(fixedWidth: CGFloat) {
+        self.fixedWidth = fixedWidth
+    }
+
+    func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
+        NSSize(width: fixedWidth, height: frameSize.height)
     }
 }
 

@@ -3,12 +3,54 @@ import ArcCore
 import ArcEngine
 import ArcHID
 
+/// Panes shown in the System-Settings-style sidebar navigation.
+public enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
+    case scrolling
+    case gestures
+    case otherDevices
+    case general
+    case about
+
+    public var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .scrolling: return "Scrolling"
+        case .gestures: return "Gestures"
+        case .otherDevices: return "Other Devices"
+        case .general: return "General"
+        case .about: return "About"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .scrolling: return "arrow.up.and.down"
+        case .gestures: return "hand.tap"
+        case .otherDevices: return "computermouse"
+        case .general: return "gearshape"
+        case .about: return "info.circle"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .scrolling: return "Control the natural scrolling direction of the Arc Mouse touch strip."
+        case .gestures: return "Map button chords and capacitive-strip swipes to system actions."
+        case .otherDevices: return "Bind additional connected mice to the engine (beta)."
+        case .general: return "Device status, startup, permissions, and updates."
+        case .about: return "About OpenArcMouse."
+        }
+    }
+}
+
 public struct SettingsWindowView: View {
     @ObservedObject var config = ArcConfig.shared
     @ObservedObject var driver = ArcSeizedDeviceDriver.shared
     @ObservedObject var watcher = DeviceWatcher.shared
     @State private var launchAtLoginFailed: Bool = false
     @State private var isRevertingLaunchAtLogin: Bool = false
+    @State private var selectedPane: SettingsPane = .scrolling
 
     /// The Arc Mouse is considered connected when the raw driver has seized it,
     /// or when the sender-ID watcher sees it (covers the case where the
@@ -20,34 +62,81 @@ public struct SettingsWindowView: View {
     public init() {}
 
     public var body: some View {
-        TabView {
-            scrollingTab
-                .tabItem {
-                    Label("Scrolling", systemImage: "arrow.up.and.down")
+        NavigationSplitView(columnVisibility: .constant(.all)) {
+            // Sidebar — System-Settings-style vertical tab navigation. The split
+            // view provides the native sidebar material, row insets, and thin
+            // overlay scrollers for free.
+            List(selection: $selectedPane) {
+                ForEach(SettingsPane.allCases) { pane in
+                    Label(pane.title, systemImage: pane.systemImage)
+                        .tag(pane)
                 }
-
-            gesturesTab
-                .tabItem {
-                    Label("Gestures", systemImage: "hand.tap")
-                }
-
-            CustomDevicesView()
-                .tabItem {
-                    Label("Other Devices", systemImage: "computermouse")
-                }
-
-            generalTab
-                .tabItem {
-                    Label("General", systemImage: "gearshape")
-                }
-
-            AboutView()
-                .tabItem {
-                    Label("About", systemImage: "info.circle")
-                }
+            }
+            .listStyle(.sidebar)
+            .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 230)
+            .hideSidebarToggleIfAvailable()
+        } detail: {
+            detailPane
         }
-        .frame(minWidth: 560, minHeight: 500)
-        .padding(16)
+        .frame(minWidth: 760, minHeight: 540)
+    }
+
+    @ViewBuilder
+    private var detailPane: some View {
+        switch selectedPane {
+        case .about:
+            HStack {
+                Spacer()
+                AboutView()
+                Spacer()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+        case .scrolling, .gestures, .otherDevices, .general:
+            VStack(alignment: .leading, spacing: 0) {
+                paneHeader(selectedPane)
+                detailContent
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.horizontal, 4)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var detailContent: some View {
+        switch selectedPane {
+        case .scrolling: scrollingTab
+        case .gestures: gesturesTab
+        case .otherDevices: CustomDevicesView()
+        case .general: generalTab
+        case .about: EmptyView()
+        }
+    }
+
+    /// Centered icon + title + description header inside a rounded card,
+    /// mirroring the System Settings pane header.
+    private func paneHeader(_ pane: SettingsPane) -> some View {
+        VStack(spacing: 6) {
+            Image(systemName: pane.systemImage)
+                .font(.system(size: 34, weight: .regular))
+                .foregroundStyle(.secondary)
+                .frame(height: 40)
+            Text(pane.title)
+                .font(.title)
+                .fontWeight(.semibold)
+            Text(pane.subtitle)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 18)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.55))
+        )
+        .padding(.horizontal, 20)
+        .padding(.top, 16)
     }
 
     private var scrollingTab: some View {
@@ -69,12 +158,15 @@ public struct SettingsWindowView: View {
     private var gesturesTab: some View {
         Form {
             Section {
+                // NOTE: grouped-form section cards slice the top line of an unpadded
+                // bare Text first row; keep this section control-first (or pad
+                // text-first sections explicitly).
+                Toggle("Side Swipe (Switch Desktops / Spaces)", isOn: $config.horizontalFlickEnabled)
+
                 Text("Hold Button 2 (Secondary / Right-Click) down with one finger, then swipe along the capacitive touch strip with another finger (e.g., hold Button 2 with your middle finger and swipe the strip with your index finger). Holding the capacitive surface button (Button 3) instead of Button 2 works the same way. Performing both actions with a single finger does not glide smoothly.")
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-
-                Toggle("Side Swipe (Switch Desktops / Spaces)", isOn: $config.horizontalFlickEnabled)
 
                 if config.horizontalFlickEnabled {
                     ActionPicker(title: "Swipe Left:", selection: $config.flickLeftAction)
@@ -307,5 +399,16 @@ public struct SettingsWindowView: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func hideSidebarToggleIfAvailable() -> some View {
+        if #available(macOS 14.0, *) {
+            self.toolbar(removing: .sidebarToggle)
+        } else {
+            self
+        }
     }
 }
