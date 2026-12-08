@@ -179,6 +179,40 @@ public final class ArcConfig: ObservableObject {
 
     public func removeAdvancedAction(id: UUID) {
         advancedActions.removeAll { $0.id == id }
+
+        func resetIfDangling(_ action: inout GestureAction) {
+            if case .advanced(let ref) = action, ref == id {
+                action = .none
+            }
+        }
+
+        resetIfDangling(&flickLeftAction)
+        resetIfDangling(&flickRightAction)
+        resetIfDangling(&swipeUpAction)
+        resetIfDangling(&swipeDownAction)
+        resetIfDangling(&threeFingerDoubleTapAction)
+        resetIfDangling(&button1StripLeftAction)
+        resetIfDangling(&button1StripRightAction)
+        resetIfDangling(&button1StripUpAction)
+        resetIfDangling(&button1StripDownAction)
+
+        func resetMap(_ map: inout [Int: GestureAction]) {
+            map = map.mapValues { action in
+                if case .advanced(let ref) = action, ref == id {
+                    return GestureAction.none
+                }
+                return action
+            }
+        }
+
+        for i in customDevices.indices {
+            resetMap(&customDevices[i].buttonActions)
+            resetMap(&customDevices[i].doubleClickActions)
+            resetMap(&customDevices[i].holdScrollActions)
+            for j in customDevices[i].chords.indices {
+                resetIfDangling(&customDevices[i].chords[j].action)
+            }
+        }
     }
 
     public func updateAdvancedActionLabel(id: UUID, label: String) {
@@ -191,7 +225,7 @@ public final class ArcConfig: ObservableObject {
     public func updateAdvancedAction(id: UUID, action: GestureAction) {
         guard let index = advancedActions.firstIndex(where: { $0.id == id }) else { return }
         var entry = advancedActions[index]
-        entry.action = action
+        entry.action = AdvancedActionEntry.sanitizeAction(action)
         advancedActions[index] = entry
     }
 

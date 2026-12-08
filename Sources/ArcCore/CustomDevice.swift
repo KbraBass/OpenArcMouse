@@ -16,6 +16,7 @@ public enum CustomDeviceKey {
                 sanitized.append("-")
             }
         }
+        sanitized = sanitized.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
         return "name:" + (sanitized.isEmpty ? "device" : sanitized)
     }
 }

@@ -2,11 +2,25 @@
 
 All notable changes to OpenArcMouse.
 
-## [Unreleased]
+## [0.3.1] — 2026-12-07
+
+### Fixed
+- **Custom device button mapping:** Converted CoreGraphics 0-based `.mouseEventButtonNumber` (`0` = left, `1` = right, `2` = middle, `3…7` = extra/side) to the 1-based physical button convention (`2…8`) used by `CustomDeviceBinding`, fixing off-by-one button actions, chords, and hold+scroll triggers.
+- **Global custom device pruning:** `EventTapManager` now observes `DeviceWatcher.shared.$connectedDevices` globally so disconnected custom devices prune held-button and cooldown state even when Settings is closed, and "Revoke (unbind all devices)" clears held buttons for all bound devices.
+- **Button-1 + strip right-click isolation:** Button-1 + touch strip gestures no longer set `didPerformGesture`, preventing the next unrelated right-click from being suppressed.
+- **SkyLight space verification & Apple Events crash guard:** Replaced unsynchronized mutable statics and wrong C ABI signatures in `SpaceSwitcher` with a thread-safe `static let` loader using `(Int32) -> UInt64` for `SLSGetActiveSpace`, and added an early `return` on `osascript` launch failure in `promptForAppleEventsPermission()`.
+- **Media keys & browser forward:** `MediaAction` events now emit real `NX_SYSDEFINED` media key events (`NX_KEYTYPE_*`) instead of standard keyboard virtual key codes; `BrowserAction.forward` now uses `.maskCommand` (`⌘]`) instead of `.maskControl`.
+- **Arc Mouse matching:** Aligned `DeviceWatcher.refreshArcMouseSenderIDs()` with `ArcDeviceDefinition.isArcMouse(...)` so non-Arc Microsoft HID devices are not matched (and made negative caching in `resolveIdentity` explicit with `updateValue`).
+- **Advanced actions & launcher edge cases:** Prevented dangling `.advanced(id:)` references when removing an advanced action, enforced leaf-action sanitization in `updateAdvancedAction`, guarded against self-referential dispatch, trimmed leading/trailing hyphens in `CustomDeviceKey.make`, fixed `dispatchLaunchApp` for spaced names, `.app` suffixes, `/System/Applications`, and `~/Applications`, guarded empty shell commands, and added whitespace trimming / `~` expansion in `dispatchOpenURL` and `dispatchOpenFile`.
+- **ArcSeizedDeviceDriver state reset:** Cleared `isButton1Down` on device removal alongside `isButton2Down` and `isButton3Down`.
+- **UI & keycode fixes:** Corrected virtual key code labels and hint text in `AdvancedActionEditor` (`Tab=48`, `Space=49`, `Delete=51`, `Escape=53`, `Forward Delete=117`, and `F1–F12`), improved `CustomDevicesView` chord stability (stable `UUID` iteration, valid default pairs for 3–4 button mice, hiding on 2-button mice, and auto-resolving duplicate Button A/B selections), and replaced `ActionPicker`'s empty spacer `Text` with a `Divider` and disabled hint row.
+- **Launch at Login & icon packaging:** Synchronized `Launch at Login` with `SMAppService` on `.app` bundle launch, preserved inline failure warnings when reverting the toggle, fixed `build-app.sh`'s Asset Catalog dark-mode `appearances` schema (plus copying `AppIcon.icns` alongside `Assets.car`), and updated release defaults to `0.3.1`.
+
+## [0.3.0] — 2026-12-03
 
 ### Added
-- **Other Devices settings tab (Beta)** — behind an explicit risk disclaimer (persisted, revocable), bind arbitrary connected mice to the engine: independent natural scrolling, Button-2 + swipe gesture families (per-device toggle, on by default), and mapped actions for extra buttons 4–8 (user-selected button count, triggered on press). The Microsoft Arc Mouse remains the first-class default; 3-finger gestures and raw hardware diagnostics stay Arc-only.
-- Config storage migrated v8 → v9; existing settings are preserved.
+- **Other Devices settings tab (Beta)** — behind an explicit risk disclaimer (persisted, revocable), bind arbitrary connected mice to the engine: independent natural scrolling, Button-2 + swipe gesture families (per-device toggle, on by default), and mapped actions for buttons 2…8 (single click, double click, hold + scroll, and two-button chords). The Microsoft Arc Mouse remains the first-class default; 3-finger gestures and raw hardware diagnostics stay Arc-only.
+- Config storage migrated v8 → v10; existing settings are preserved.
 
 ## [0.2.1] — 2026-12-02
 

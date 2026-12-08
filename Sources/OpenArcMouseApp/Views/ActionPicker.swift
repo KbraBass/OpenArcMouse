@@ -17,8 +17,8 @@ struct ActionPicker: View {
             // "None" at the bottom
             Label("None", systemImage: GestureAction.none.iconName).tag(GestureAction.none)
 
-            // Spacer
-            Text("").frame(height: 4)
+            // Separator
+            Divider()
 
             // Configured advanced actions — listed as separate options
             // so the user can pick which advanced action a gesture should use
@@ -32,6 +32,7 @@ struct ActionPicker: View {
                 Text("Add advanced actions below to configure them.")
                     .font(.caption)
                     .foregroundColor(.secondary)
+                    .disabled(true)
             }
         }
     }

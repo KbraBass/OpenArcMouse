@@ -89,7 +89,6 @@ public final class GestureEngine {
             let isLeft = button1HorizontalAccumulator < 0
             let action = isLeft ? config.button1StripLeftAction : config.button1StripRightAction
             if action != .none {
-                didPerformGesture = true
                 GestureDispatcher.dispatch(action)
                 lastButton1SwipeTime = now
             }
@@ -125,7 +124,6 @@ public final class GestureEngine {
 
         if button1VerticalAccumulator >= button1SwipeThreshold {
             if config.button1StripUpAction != .none {
-                didPerformGesture = true
                 GestureDispatcher.dispatch(config.button1StripUpAction)
                 lastButton1SwipeTime = now
             }
@@ -136,7 +134,6 @@ public final class GestureEngine {
 
         if button1VerticalAccumulator <= -button1SwipeThreshold {
             if config.button1StripDownAction != .none {
-                didPerformGesture = true
                 GestureDispatcher.dispatch(config.button1StripDownAction)
                 lastButton1SwipeTime = now
             }

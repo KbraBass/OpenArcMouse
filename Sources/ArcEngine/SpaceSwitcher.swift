@@ -24,37 +24,34 @@ public enum SpaceSwitcher {
 
     // MARK: - SkyLight (verification only)
 
-    private typealias CGSMainConnectionIDFn = @convention(c) () -> Int64
-    private typealias SLSGetActiveSpaceFn = @convention(c) () -> Int64
+    private typealias MainConnectionIDFn = @convention(c) () -> Int32
+    private typealias SLSGetActiveSpaceFn = @convention(c) (Int32) -> UInt64
 
-    private static var handle: UnsafeMutableRawPointer?
-    private static var cgsMainConnectionID: CGSMainConnectionIDFn?
-    private static var slsGetActiveSpace: SLSGetActiveSpaceFn?
-    private static var setupRan = false
-
-    private static func setupSkyLight() {
-        guard !setupRan else { return }
-        setupRan = true
-        let path = "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight"
-        let h = dlopen(path, RTLD_NOW | RTLD_LOCAL)
-        guard let h else { return }
-        handle = h
-        cgsMainConnectionID = unsafeBitCast(dlsym(h, "CGSMainConnectionID"), to: CGSMainConnectionIDFn?.self)
-        slsGetActiveSpace = unsafeBitCast(dlsym(h, "SLSGetActiveSpace"), to: SLSGetActiveSpaceFn?.self)
-        if let mainConn = cgsMainConnectionID, let defaultConnSym = dlsym(h, "_CGSDefaultConnection") {
-            // Match the probe behavior: establish a default connection
-            // before querying spaces.
-            let setter = unsafeBitCast(defaultConnSym, to: (@convention(c) (Int64) -> Void)?.self)
-            setter?(mainConn())
-        }
+    private struct SkyLightAPI {
+        let handle: UnsafeMutableRawPointer
+        let mainConnectionID: MainConnectionIDFn
+        let getActiveSpace: SLSGetActiveSpaceFn
     }
+
+    private static let skyLight: SkyLightAPI? = {
+        let path = "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight"
+        guard let h = dlopen(path, RTLD_NOW | RTLD_LOCAL) else { return nil }
+        guard let connSym = dlsym(h, "SLSMainConnectionID") ?? dlsym(h, "CGSMainConnectionID"),
+              let spaceSym = dlsym(h, "SLSGetActiveSpace") else {
+            dlclose(h)
+            return nil
+        }
+        let mainConn = unsafeBitCast(connSym, to: MainConnectionIDFn.self)
+        let getSpace = unsafeBitCast(spaceSym, to: SLSGetActiveSpaceFn.self)
+        return SkyLightAPI(handle: h, mainConnectionID: mainConn, getActiveSpace: getSpace)
+    }()
 
     /// The ID of the currently active space, or `nil` when the private
     /// API is unavailable (symbol renamed/removed). Never throws.
     public static func activeSpaceID() -> Int64? {
-        setupSkyLight()
-        guard let fn = slsGetActiveSpace else { return nil }
-        return fn()
+        guard let api = skyLight else { return nil }
+        let cid = api.mainConnectionID()
+        return Int64(bitPattern: api.getActiveSpace(cid))
     }
 
     // MARK: - System Events (the actual switch)
@@ -113,6 +110,7 @@ public enum SpaceSwitcher {
                     category: .gesture,
                     detail: "Apple Events: could not start osascript (\(error.localizedDescription))"
                 )
+                return
             }
             process.waitUntilExit()
             if process.terminationStatus != 0 {

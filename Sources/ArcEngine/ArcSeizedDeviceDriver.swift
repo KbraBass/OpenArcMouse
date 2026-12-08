@@ -73,9 +73,9 @@ public final class ArcSeizedDeviceDriver: ObservableObject {
         if let device = seizedDevice {
             IOHIDDeviceClose(device, IOOptionBits(kIOHIDOptionsTypeNone))
             seizedDevice = nil
+            GestureEngine.shared.isButton1Down = false
             GestureEngine.shared.isButton2Down = false
             GestureEngine.shared.isButton3Down = false
-            GestureEngine.shared.isButton1Down = false
         }
         if let manager = hidManager {
             IOHIDManagerClose(manager, IOOptionBits(kIOHIDOptionsTypeNone))
@@ -188,6 +188,7 @@ public final class ArcSeizedDeviceDriver: ObservableObject {
             self.seizedDevice = nil
             self.isSeized = false
             self.deviceName = ""
+            GestureEngine.shared.isButton1Down = false
             GestureEngine.shared.isButton2Down = false
             GestureEngine.shared.isButton3Down = false
 

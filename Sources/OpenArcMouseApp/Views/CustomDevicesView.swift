@@ -36,9 +36,6 @@ public struct CustomDevicesView: View {
         }
         .formStyle(.grouped)
         .onAppear { watcher.refreshConnectedDevices() }
-        .onReceive(watcher.$connectedDevices) { connected in
-            EventTapManager.shared.pruneHeldButtons(connectedKeys: Set(connected.map(\.deviceKey)))
-        }
     }
 
     // MARK: - About
@@ -78,6 +75,9 @@ public struct CustomDevicesView: View {
                     .foregroundColor(.green)
 
                 Button(action: {
+                    for device in config.customDevices {
+                        EventTapManager.shared.clearHeldButtons(for: device.deviceKey)
+                    }
                     config.customDevices = []
                     config.customDeviceDisclaimerAccepted = false
                 }) {
@@ -170,7 +170,9 @@ public struct CustomDevicesView: View {
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
 
-                chordSection(device)
+                if device.buttonCount >= 3 {
+                    chordSection(device)
+                }
             }
         } header: {
             HStack {
@@ -199,40 +201,44 @@ public struct CustomDevicesView: View {
     private func chordSection(_ device: CustomDeviceBinding) -> some View {
         let chords = liveBinding(device)?.chords ?? []
         return Group {
-            ForEach(chords.indices, id: \.self) { index in
-                let chord = chords[index]
+            ForEach(Array(chords.enumerated()), id: \.element.id) { index, chord in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Chord \(index + 1): two buttons pressed together")
+                        .font(.subheadline.weight(.semibold))
 
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Chord \(index + 1): two buttons pressed together")
-                    .font(.subheadline.weight(.semibold))
-
-                Picker("Button A", selection: chordButtonBinding(device, index: index, slot: .a)) {
-                    ForEach(chordButtonOptions(upTo: device.buttonCount, excluding: -1), id: \.self) { n in
-                        Text("Button \(n)").tag(n)
+                    Picker("Button A", selection: chordButtonBinding(device, chordId: chord.id, slot: .a)) {
+                        ForEach(chordButtonOptions(upTo: device.buttonCount, excluding: -1), id: \.self) { n in
+                            Text("Button \(n)").tag(n)
+                        }
                     }
-                }
 
-                Picker("Button B", selection: chordButtonBinding(device, index: index, slot: .b)) {
-                    ForEach(chordButtonOptions(upTo: device.buttonCount, excluding: chord.buttonA), id: \.self) { n in
-                        Text("Button \(n)").tag(n)
+                    Picker("Button B", selection: chordButtonBinding(device, chordId: chord.id, slot: .b)) {
+                        ForEach(chordButtonOptions(upTo: device.buttonCount, excluding: chord.buttonA), id: \.self) { n in
+                            Text("Button \(n)").tag(n)
+                        }
                     }
-                }
 
-                ActionPicker(title: "Action", selection: chordActionBinding(device, index: index))
+                    ActionPicker(title: "Action", selection: chordActionBinding(device, chordId: chord.id))
 
-                Button(action: {
-                    config.updateCustomDevice(device.id) { $0.chords.remove(at: index) }
-                }) {
-                    Label("Remove Chord", systemImage: "trash")
-                        .font(.caption)
+                    Button(action: {
+                        config.updateCustomDevice(device.id) { binding in
+                            binding.chords.removeAll { $0.id == chord.id }
+                        }
+                    }) {
+                        Label("Remove Chord", systemImage: "trash")
+                            .font(.caption)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Remove this chord")
                 }
-                .buttonStyle(.borderless)
-                .help("Remove this chord")
             }
-        }
 
             Button("Add Chord") {
-                config.updateCustomDevice(device.id) { $0.chords.append(CustomChord()) }
+                let buttonA = device.buttonCount >= 5 ? 3 : 2
+                let buttonB = device.buttonCount >= 5 ? 5 : 3
+                config.updateCustomDevice(device.id) {
+                    $0.chords.append(CustomChord(buttonA: buttonA, buttonB: buttonB))
+                }
             }
             .disabled(chords.count >= 8)
         }
@@ -326,19 +332,22 @@ public struct CustomDevicesView: View {
         (2...max(buttonCount, 2)).filter { $0 != excluding }
     }
 
-    private func chordButtonBinding(_ device: CustomDeviceBinding, index: Int, slot: ChordSlot) -> Binding<Int> {
+    private func chordButtonBinding(_ device: CustomDeviceBinding, chordId: UUID, slot: ChordSlot) -> Binding<Int> {
         Binding(
             get: {
-                guard let live = liveBinding(device), live.chords.indices.contains(index) else { return 2 }
-                let chord = live.chords[index]
+                guard let chord = liveBinding(device)?.chords.first(where: { $0.id == chordId }) else { return 2 }
                 return slot == .a ? chord.buttonA : chord.buttonB
             },
             set: { newValue in
                 let value = min(max(newValue, 2), 8)
                 config.updateCustomDevice(device.id) { binding in
-                    guard binding.chords.indices.contains(index) else { return }
+                    guard let index = binding.chords.firstIndex(where: { $0.id == chordId }) else { return }
                     if slot == .a {
                         binding.chords[index].buttonA = value
+                        if binding.chords[index].buttonB == value,
+                           let fallbackB = chordButtonOptions(upTo: binding.buttonCount, excluding: value).first {
+                            binding.chords[index].buttonB = fallbackB
+                        }
                     } else {
                         binding.chords[index].buttonB = value
                     }
@@ -347,15 +356,14 @@ public struct CustomDevicesView: View {
         )
     }
 
-    private func chordActionBinding(_ device: CustomDeviceBinding, index: Int) -> Binding<GestureAction> {
+    private func chordActionBinding(_ device: CustomDeviceBinding, chordId: UUID) -> Binding<GestureAction> {
         Binding(
             get: {
-                guard let live = liveBinding(device), live.chords.indices.contains(index) else { return .none }
-                return live.chords[index].action
+                liveBinding(device)?.chords.first(where: { $0.id == chordId })?.action ?? .none
             },
             set: { newValue in
                 config.updateCustomDevice(device.id) { binding in
-                    guard binding.chords.indices.contains(index) else { return }
+                    guard let index = binding.chords.firstIndex(where: { $0.id == chordId }) else { return }
                     binding.chords[index].action = newValue
                 }
             }

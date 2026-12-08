@@ -4,8 +4,8 @@ set -e
 DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )/.." && pwd )"
 cd "$DIR"
 
-VERSION="${VERSION:-0.2.1}"
-BUILD_NUMBER="${BUILD_NUMBER:-7}"
+VERSION="${VERSION:-0.3.1}"
+BUILD_NUMBER="${BUILD_NUMBER:-9}"
 
 # Optional: build for specific architectures, e.g. ARCHS="arm64 x86_64" for a
 # universal binary. Default (empty): the host architecture.
@@ -118,25 +118,25 @@ if [ -f "Resources/AppIconLight.png" ] && [ -f "Resources/AppIconDark.png" ] && 
 {
   "images" : [
     { "idiom" : "mac", "scale" : "1x", "size" : "16x16", "filename" : "AppIcon16.png" },
-    { "idiom" : "mac", "scale" : "1x", "size" : "16x16", "appearance" : "dark", "filename" : "AppIcon16Dark.png" },
+    { "idiom" : "mac", "scale" : "1x", "size" : "16x16", "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ], "filename" : "AppIcon16Dark.png" },
     { "idiom" : "mac", "scale" : "2x", "size" : "16x16", "filename" : "AppIcon16@2x.png" },
-    { "idiom" : "mac", "scale" : "2x", "size" : "16x16", "appearance" : "dark", "filename" : "AppIcon16@2xDark.png" },
+    { "idiom" : "mac", "scale" : "2x", "size" : "16x16", "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ], "filename" : "AppIcon16@2xDark.png" },
     { "idiom" : "mac", "scale" : "1x", "size" : "32x32", "filename" : "AppIcon32.png" },
-    { "idiom" : "mac", "scale" : "1x", "size" : "32x32", "appearance" : "dark", "filename" : "AppIcon32Dark.png" },
+    { "idiom" : "mac", "scale" : "1x", "size" : "32x32", "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ], "filename" : "AppIcon32Dark.png" },
     { "idiom" : "mac", "scale" : "2x", "size" : "32x32", "filename" : "AppIcon32@2x.png" },
-    { "idiom" : "mac", "scale" : "2x", "size" : "32x32", "appearance" : "dark", "filename" : "AppIcon32@2xDark.png" },
+    { "idiom" : "mac", "scale" : "2x", "size" : "32x32", "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ], "filename" : "AppIcon32@2xDark.png" },
     { "idiom" : "mac", "scale" : "1x", "size" : "128x128", "filename" : "AppIcon128.png" },
-    { "idiom" : "mac", "scale" : "1x", "size" : "128x128", "appearance" : "dark", "filename" : "AppIcon128Dark.png" },
+    { "idiom" : "mac", "scale" : "1x", "size" : "128x128", "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ], "filename" : "AppIcon128Dark.png" },
     { "idiom" : "mac", "scale" : "2x", "size" : "128x128", "filename" : "AppIcon128@2x.png" },
-    { "idiom" : "mac", "scale" : "2x", "size" : "128x128", "appearance" : "dark", "filename" : "AppIcon128@2xDark.png" },
+    { "idiom" : "mac", "scale" : "2x", "size" : "128x128", "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ], "filename" : "AppIcon128@2xDark.png" },
     { "idiom" : "mac", "scale" : "1x", "size" : "256x256", "filename" : "AppIcon256.png" },
-    { "idiom" : "mac", "scale" : "1x", "size" : "256x256", "appearance" : "dark", "filename" : "AppIcon256Dark.png" },
+    { "idiom" : "mac", "scale" : "1x", "size" : "256x256", "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ], "filename" : "AppIcon256Dark.png" },
     { "idiom" : "mac", "scale" : "2x", "size" : "256x256", "filename" : "AppIcon256@2x.png" },
-    { "idiom" : "mac", "scale" : "2x", "size" : "256x256", "appearance" : "dark", "filename" : "AppIcon256@2xDark.png" },
+    { "idiom" : "mac", "scale" : "2x", "size" : "256x256", "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ], "filename" : "AppIcon256@2xDark.png" },
     { "idiom" : "mac", "scale" : "1x", "size" : "512x512", "filename" : "AppIcon512.png" },
-    { "idiom" : "mac", "scale" : "1x", "size" : "512x512", "appearance" : "dark", "filename" : "AppIcon512Dark.png" },
+    { "idiom" : "mac", "scale" : "1x", "size" : "512x512", "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ], "filename" : "AppIcon512Dark.png" },
     { "idiom" : "mac", "scale" : "2x", "size" : "512x512", "filename" : "AppIcon512@2x.png" },
-    { "idiom" : "mac", "scale" : "2x", "size" : "512x512", "appearance" : "dark", "filename" : "AppIcon512@2xDark.png" }
+    { "idiom" : "mac", "scale" : "2x", "size" : "512x512", "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ], "filename" : "AppIcon512@2xDark.png" }
   ],
   "info" : { "author" : "xcode", "version" : 1 }
 }
@@ -147,6 +147,11 @@ ICONJSON
         "$CATALOG_DIR" > "$ICON_WORK/actool.log" 2>&1 \
         && [ -f "$ICON_WORK/Assets.car" ]; then
         cp "$ICON_WORK/Assets.car" "$RESOURCES_DIR/Assets.car"
+        if [ -f "$ICON_WORK/AppIcon.icns" ]; then
+            cp "$ICON_WORK/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
+        elif [ -f "Resources/AppIcon.icns" ]; then
+            cp "Resources/AppIcon.icns" "$RESOURCES_DIR/AppIcon.icns"
+        fi
         ICON_ASSET_OK=1
     else
         echo "WARNING: actool failed — falling back to single-appearance icns (see $ICON_WORK/actool.log)"

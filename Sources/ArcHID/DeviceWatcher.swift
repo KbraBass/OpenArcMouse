@@ -109,8 +109,9 @@ public final class DeviceWatcher: ObservableObject {
                 while entry != 0 {
                     let product = IORegistryEntryCreateCFProperty(entry, "Product" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? String ?? ""
                     let vid = IORegistryEntryCreateCFProperty(entry, "VendorID" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Int ?? 0
+                    let pid = IORegistryEntryCreateCFProperty(entry, "ProductID" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Int ?? 0
 
-                    if vid == ArcDeviceDefinition.microsoftVendorId || product.contains("Arc") {
+                    if ArcDeviceDefinition.isArcMouse(vendorId: vid, productId: pid, productName: product) {
                         var id: UInt64 = 0
                         if IORegistryEntryGetRegistryEntryID(entry, &id) == kIOReturnSuccess {
                             ids.insert(id)
@@ -328,7 +329,7 @@ public final class DeviceWatcher: ObservableObject {
             self.deviceName = identity.product
         }
 
-        identityCache[senderID] = identity
+        identityCache.updateValue(identity, forKey: senderID)
         return identity
     }
 

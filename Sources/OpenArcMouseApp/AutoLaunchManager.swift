@@ -3,6 +3,12 @@ import ServiceManagement
 import ArcCore
 
 public enum AutoLaunchManager {
+    /// Current registration status reported by macOS Login Items.
+    @available(macOS 13.0, *)
+    public static var isRegistered: Bool {
+        SMAppService.mainApp.status == .enabled
+    }
+
     /// Registers or unregisters the app as a login item.
     /// Returns `false` when the operation failed (e.g. the app was launched
     /// from a location where macOS refuses login items, or is still
