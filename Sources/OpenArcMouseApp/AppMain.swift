@@ -19,12 +19,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Hide dock icon so it runs purely as a menu bar extra
         NSApp.setActivationPolicy(.accessory)
 
-        // Debug hook: OAM_AUTOPEN_SETTINGS=1 opens the preferences window on launch.
-        if ProcessInfo.processInfo.environment["OAM_AUTOPEN_SETTINGS"] == "1" {
+        #if DEBUG
+        // Debug hook: OAM_AUTO_OPEN_SETTINGS=1 opens the settings window on launch.
+        if ProcessInfo.processInfo.environment["OAM_AUTO_OPEN_SETTINGS"] == "1" {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
                 self?.showSettingsWindow()
             }
         }
+        #endif
 
         // Sync Launch at Login with macOS Login Items when running as an app bundle.
         if #available(macOS 13.0, *), Bundle.main.bundleURL.pathExtension == "app" {
@@ -141,6 +143,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         settingsWindowDelegate = delegate
         window.contentMinSize = NSSize(width: 760, height: 540)
         window.contentMaxSize = NSSize(width: 760, height: CGFloat.greatestFiniteMagnitude)
+        window.collectionBehavior.insert(.fullScreenNone)
+        window.standardWindowButton(.zoomButton)?.isEnabled = false
         window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)

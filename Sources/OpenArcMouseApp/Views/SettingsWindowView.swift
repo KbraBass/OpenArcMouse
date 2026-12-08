@@ -74,6 +74,7 @@ public struct SettingsWindowView: View {
             }
             .listStyle(.sidebar)
             .navigationSplitViewColumnWidth(min: 170, ideal: 190, max: 230)
+            .hideSidebarToggleIfAvailable()
         } detail: {
             detailPane
         }
@@ -157,10 +158,9 @@ public struct SettingsWindowView: View {
     private var gesturesTab: some View {
         Form {
             Section {
-                // NOTE: every section in this app starts with a control row, never
-                // a bare Text. A bare Text as a section's first row gets its top
-                // line sliced by the grouped-form section card (control-first rows
-                // are immune via their internal padding). Keep it that way.
+                // NOTE: grouped-form section cards slice the top line of an unpadded
+                // bare Text first row; keep this section control-first (or pad
+                // text-first sections explicitly).
                 Toggle("Side Swipe (Switch Desktops / Spaces)", isOn: $config.horizontalFlickEnabled)
 
                 Text("Hold Button 2 (Secondary / Right-Click) down with one finger, then swipe along the capacitive touch strip with another finger (e.g., hold Button 2 with your middle finger and swipe the strip with your index finger). Holding the capacitive surface button (Button 3) instead of Button 2 works the same way. Performing both actions with a single finger does not glide smoothly.")
@@ -399,5 +399,16 @@ public struct SettingsWindowView: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+private extension View {
+    @ViewBuilder
+    func hideSidebarToggleIfAvailable() -> some View {
+        if #available(macOS 14.0, *) {
+            self.toolbar(removing: .sidebarToggle)
+        } else {
+            self
+        }
     }
 }
