@@ -197,10 +197,11 @@ public final class ArcConfig: ObservableObject {
         resetIfDangling(&button1StripDownAction)
 
         func resetMap(_ map: inout [Int: GestureAction]) {
-            for k in map.keys {
-                if case .advanced(let ref) = map[k], ref == id {
-                    map[k] = GestureAction.none
+            map = map.mapValues { action in
+                if case .advanced(let ref) = action, ref == id {
+                    return GestureAction.none
                 }
+                return action
             }
         }
 
