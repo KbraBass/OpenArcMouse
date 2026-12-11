@@ -53,6 +53,14 @@ Because the Microsoft Arc Mouse transmits touch interactions as discrete HID whe
 - For bound devices, your clicks and scrolls always pass through to macOS — only the swipe-gesture family may suppress an event; the new button actions simply fire alongside normal use. The disclaimer above covers all of this, including the chord actions.
 - Devices you do **not** bind are never touched.
 
+### ✋ Native Trackpad Gestures (Tap, Double-Tap, Force Touch)
+- A new **“Trackpad”** settings tab brings Magic Mouse-style gestures to **any connected Apple trackpad** — your MacBook's built-in trackpad and Magic Trackpads.
+- **3-/4-finger tap & double-tap:** map each to any action you like. A double-tap fires the single-tap action on each tap, then the double-tap action on the second — the same convention as mouse double-clicks.
+- **2-/3-/4-finger force touch:** press down firmly with exactly that many fingers to trigger your mapped action. The trigger reads the trackpad's raw pressure signal with an edge-based threshold, so one press fires once — no repeats.
+- **Observation-only:** OpenArcMouse never intercepts, modifies, or suppresses trackpad events. Scrolling, clicking, and macOS's own trackpad gestures keep working exactly as before; the feature simply watches the contact stream and fires your actions.
+- Same action catalogue as everywhere else (system actions, media, browser, keyboard shortcuts, shell commands, launch apps, URLs/files, advanced actions), the same momentum & cooldown filtering, and every binding defaults to off until you choose it.
+- The raw multitouch stream comes from Apple's private `MultitouchSupport` framework, resolved at runtime (`dlopen`/`dlsym`, never linked). If Apple ever removes or renames it, the feature disables itself gracefully with a warning in Settings.
+
 ### ⚡ Low Overhead & Pure Per-Device Targeting
 - Intercepts events via a high-performance `CGEventTap` and `IOKit / IOHIDManager`.
 - Walks the `IORegistry` hierarchy to dynamically match Microsoft Arc Mouse sender IDs (`0x045E:0x0932`, `0x082F`, `0x082A`), or a user-bound device (see 🖱️ Other Mice).
@@ -115,6 +123,7 @@ Click the OpenArcMouse icon in your menu bar to open the menu; if a required per
 Open the menu bar icon and select **Settings...** to customize your experience:
 - **Scrolling Tab:** Toggle independent Natural Scrolling for the Arc Mouse.
 - **Gestures Tab:** Enable/disable specific gestures (swipe up/down/side, Button-1 + touch strip), customize trigger actions (Mission Control, App Exposé, Spaces, Browser Back/Forward, custom advanced actions), and adjust the momentum cooldown filter (200ms – 2000ms).
+- **Trackpad Tab:** Enable native trackpad gestures and map 3-/4-finger tap, double-tap, and 2-/3-/4-finger force-touch presses to any action — works with the built-in trackpad and Magic Trackpads, observation-only.
 - **Other Devices Tab (Beta):** Behind an explicit risk disclaimer, bind other connected mice to OpenArcMouse — per-device natural scrolling, swipe gestures (per-device toggle), and per-button actions (single click, double click, hold + scroll, two-button chords) on buttons 2–8.
 - **General Tab:** View live device connection status, enable **Launch at Login** (`SMAppService`), and opt in/out of **Input Monitoring** (3-finger gestures & raw diagnostics).
 - **About Tab:** Inspect developer info, GitHub repository link, and the full MIT license.
