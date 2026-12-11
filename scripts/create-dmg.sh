@@ -4,7 +4,7 @@ set -e
 DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )/.." && pwd )"
 cd "$DIR"
 
-VERSION="${VERSION:-0.3.2}"
+VERSION="${VERSION:-0.4.0}"
 BUILD_DIR="$DIR/build"
 APP_PATH="$BUILD_DIR/OpenArcMouse.app"
 OUTPUT_DMG="$BUILD_DIR/OpenArcMouse-v${VERSION}.dmg"

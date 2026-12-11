@@ -7,7 +7,7 @@ public final class ArcConfig: ObservableObject {
 
     // MARK: - Keys
 
-    private let kConfigVersion = "arc_config_version_v10"
+    private let kConfigVersion = "arc_config_version_v11"
     private let kNaturalScroll = "arc_natural_scroll"
     private let kHorizontalFlickEnabled = "arc_horizontal_flick_enabled"
     private let kFlickLeftAction = "arc_flick_left_action"
@@ -38,6 +38,16 @@ public final class ArcConfig: ObservableObject {
     private static let kAdvancedActionsKey = "arc_advanced_actions"
     private let kCustomDeviceDisclaimerAccepted = "arc_custom_device_disclaimer_accepted"
     private static let kCustomDevicesKey = "arc_custom_devices"
+    // Native trackpad multi-finger tap actions (config v11).
+    private let kTrackpadGesturesEnabled = "arc_trackpad_gestures_enabled"
+    private let kTrackpadThreeFingerTapAction = "arc_trackpad_three_finger_tap_action"
+    private let kTrackpadThreeFingerDoubleTapAction = "arc_trackpad_three_finger_double_tap_action"
+    private let kTrackpadFourFingerTapAction = "arc_trackpad_four_finger_tap_action"
+    private let kTrackpadFourFingerDoubleTapAction = "arc_trackpad_four_finger_double_tap_action"
+    // Native trackpad force-touch actions (2/3/4-finger force press).
+    private let kTrackpadForceTwoFingerAction = "arc_trackpad_force_two_finger_action"
+    private let kTrackpadForceThreeFingerAction = "arc_trackpad_force_three_finger_action"
+    private let kTrackpadForceFourFingerAction = "arc_trackpad_force_four_finger_action"
 
     // MARK: - Published properties
 
@@ -146,6 +156,54 @@ public final class ArcConfig: ObservableObject {
         didSet { ArcConfig.saveCustomDevices(customDevices) }
     }
 
+    /// Master switch for the native trackpad multi-finger tap feature
+    /// (3-/4-finger tap + double-tap actions, observed via the private
+    /// MultitouchSupport framework). Observation-only: no trackpad event is
+    /// ever intercepted, modified, or suppressed.
+    @Published public var trackpadGesturesEnabled: Bool {
+        didSet { defaults.set(trackpadGesturesEnabled, forKey: kTrackpadGesturesEnabled) }
+    }
+
+    /// Action for a 3-finger tap on a native trackpad. Default .none: the
+    /// user opts in explicitly.
+    @Published public var trackpadThreeFingerTapAction: GestureAction = .none {
+        didSet { ArcConfig.saveAction(trackpadThreeFingerTapAction, forKey: kTrackpadThreeFingerTapAction) }
+    }
+
+    /// Action for a 3-finger double-tap. Fires in addition to the single-tap
+    /// action on the second tap of the pair (same semantics as mouse double
+    /// clicks — set the single action to None for double-only behavior).
+    @Published public var trackpadThreeFingerDoubleTapAction: GestureAction = .none {
+        didSet { ArcConfig.saveAction(trackpadThreeFingerDoubleTapAction, forKey: kTrackpadThreeFingerDoubleTapAction) }
+    }
+
+    /// Action for a 4-finger tap on a native trackpad.
+    @Published public var trackpadFourFingerTapAction: GestureAction = .none {
+        didSet { ArcConfig.saveAction(trackpadFourFingerTapAction, forKey: kTrackpadFourFingerTapAction) }
+    }
+
+    /// Action for a 4-finger double-tap.
+    @Published public var trackpadFourFingerDoubleTapAction: GestureAction = .none {
+        didSet { ArcConfig.saveAction(trackpadFourFingerDoubleTapAction, forKey: kTrackpadFourFingerDoubleTapAction) }
+    }
+
+    /// Action for a force-touch press with exactly 2 fingers on the trackpad.
+    /// Detected from the raw contact pressure stream (edge-triggered with
+    /// hysteresis); a force press never also fires the matching tap action.
+    @Published public var trackpadForceTwoFingerAction: GestureAction = .none {
+        didSet { ArcConfig.saveAction(trackpadForceTwoFingerAction, forKey: kTrackpadForceTwoFingerAction) }
+    }
+
+    /// Action for a force-touch press with exactly 3 fingers.
+    @Published public var trackpadForceThreeFingerAction: GestureAction = .none {
+        didSet { ArcConfig.saveAction(trackpadForceThreeFingerAction, forKey: kTrackpadForceThreeFingerAction) }
+    }
+
+    /// Action for a force-touch press with exactly 4 fingers.
+    @Published public var trackpadForceFourFingerAction: GestureAction = .none {
+        didSet { ArcConfig.saveAction(trackpadForceFourFingerAction, forKey: kTrackpadForceFourFingerAction) }
+    }
+
     @Published public var launchAtLogin: Bool {
         didSet { defaults.set(launchAtLogin, forKey: kLaunchAtLogin) }
     }
@@ -195,6 +253,13 @@ public final class ArcConfig: ObservableObject {
         resetIfDangling(&button1StripRightAction)
         resetIfDangling(&button1StripUpAction)
         resetIfDangling(&button1StripDownAction)
+        resetIfDangling(&trackpadThreeFingerTapAction)
+        resetIfDangling(&trackpadThreeFingerDoubleTapAction)
+        resetIfDangling(&trackpadFourFingerTapAction)
+        resetIfDangling(&trackpadFourFingerDoubleTapAction)
+        resetIfDangling(&trackpadForceTwoFingerAction)
+        resetIfDangling(&trackpadForceThreeFingerAction)
+        resetIfDangling(&trackpadForceFourFingerAction)
 
         func resetMap(_ map: inout [Int: GestureAction]) {
             map = map.mapValues { action in
@@ -344,6 +409,7 @@ public final class ArcConfig: ObservableObject {
             ArcConfig.setIfMissing(ArcConfig.kAdvancedActionsKey, Data(), in: defaults)
             ArcConfig.setIfMissing(kCustomDeviceDisclaimerAccepted, false, in: defaults)
             ArcConfig.setIfMissing(ArcConfig.kCustomDevicesKey, Data(), in: defaults)
+            ArcConfig.setIfMissing(kTrackpadGesturesEnabled, true, in: defaults)
 
             // v8: the Button 1/3 + Scroll chord families were removed and
             // replaced by the Button 1 + touch strip family. Delete the
@@ -396,5 +462,14 @@ public final class ArcConfig: ObservableObject {
         self.isSeizureTestModeEnabled = defaults.object(forKey: kSeizureTestModeEnabled) as? Bool ?? false
         self.customDeviceDisclaimerAccepted = defaults.object(forKey: kCustomDeviceDisclaimerAccepted) as? Bool ?? false
         self.customDevices = ArcConfig.loadCustomDevices()
+
+        self.trackpadGesturesEnabled = defaults.object(forKey: kTrackpadGesturesEnabled) as? Bool ?? true
+        self.trackpadThreeFingerTapAction = ArcConfig.loadAction(forKey: kTrackpadThreeFingerTapAction, default: .none)
+        self.trackpadThreeFingerDoubleTapAction = ArcConfig.loadAction(forKey: kTrackpadThreeFingerDoubleTapAction, default: .none)
+        self.trackpadFourFingerTapAction = ArcConfig.loadAction(forKey: kTrackpadFourFingerTapAction, default: .none)
+        self.trackpadFourFingerDoubleTapAction = ArcConfig.loadAction(forKey: kTrackpadFourFingerDoubleTapAction, default: .none)
+        self.trackpadForceTwoFingerAction = ArcConfig.loadAction(forKey: kTrackpadForceTwoFingerAction, default: .none)
+        self.trackpadForceThreeFingerAction = ArcConfig.loadAction(forKey: kTrackpadForceThreeFingerAction, default: .none)
+        self.trackpadForceFourFingerAction = ArcConfig.loadAction(forKey: kTrackpadForceFourFingerAction, default: .none)
     }
 }

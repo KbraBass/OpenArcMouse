@@ -11,7 +11,8 @@ OpenArcMouse is a native macOS background driver and gesture engine specifically
 2. **Gesture recognition** using button chording (Holding Button 2 + swiping capacitive strip) to trigger macOS system actions (Spaces/Desktops switching, Mission Control, App Exposé).
 3. **Three-finger tap and double-click handling** via capacitive surface button events (Button 3).
 4. **Live Event Monitor** and Menu Bar configuration UI built with SwiftUI.
-5. **Optional binding of other mice** (beta, behind an explicit risk disclaimer) — the “Other Devices” settings tab can bind additional connected mice to the engine: per-device natural scrolling (independent of the Arc toggle), the Button-2/3 + swipe gesture families (per-device toggle), and mapped actions on buttons 2…8 — single click, double click, hold + scroll, and two-button chords. The Microsoft Arc Mouse remains the only first-class device; the raw IOHID driver and 3-finger features stay Arc-only.
+5. **Optional binding of other mice** (beta, behind an explicit risk disclaimer) — the “Other Devices” settings tab can bind additional connected mice to the engine: per-device natural scrolling (independent of the Arc toggle), the Button-2/3 + swipe gesture families (per-device toggle), and mapped actions on buttons 2…8 — single click, double click, hold + scroll, and two-button chords. The Microsoft Arc Mouse remains the only first-class mouse; the raw IOHID driver and 3-finger features stay Arc-only.
+6. **Native trackpad multi-finger tap & force-touch actions** — the “Trackpad” settings tab maps 3-/4-finger tap + double-tap and 2-/3-/4-finger force presses on any connected Apple trackpad (built-in and Magic Trackpad) to any gesture action. The raw contact stream is observed through Apple's private `MultitouchSupport` framework (dlopen/dlsym, never linked); this path is observation-only and completely bypasses the CGEvent tap — no trackpad event is ever intercepted, modified, or suppressed.
 
 ---
 
@@ -45,6 +46,7 @@ OpenArcMouse is a native macOS background driver and gesture engine specifically
 │   │   ├── SpaceSwitcher.swift          # System Events (osascript) space switching + SkyLight verification
 │   │   ├── SyntheticEvents.swift        # Synthetic event tagging helpers
 │   │   ├── ArcSeizedDeviceDriver.swift  # Direct raw IOHIDDevice input monitoring
+│   │   ├── TrackpadTapMonitor.swift     # Native trackpad 3-/4-finger tap observer (private MultitouchSupport framework)
 │   │   └── ArcEventMonitor.swift        # In-memory circular buffer for UI diagnostics
 │   └── OpenArcMouseApp/        # SwiftUI Application & Menu Bar Extra
 │       ├── AppMain.swift                # App entry point, AppDelegate & window lifecycles
@@ -88,7 +90,7 @@ OpenArcMouse is a native macOS background driver and gesture engine specifically
 - **Two-Finger Gesture Mechanics:** Gestures rely on button chording: holding physical Button 2 (Secondary Click) down with one finger (e.g. middle finger) and swiping the capacitive touch strip with another finger (e.g. index finger). Doing both with a single finger fails because friction and mechanical pressure prevent smooth gliding across the capacitive surface.
 
 ### Custom (non-Arc) devices
-Arbitrary mice bound from the “Other Devices” settings tab are identified by `CustomDeviceKey` (`Sources/ArcCore/CustomDevice.swift`): the stable `"<vidhex>:<pidhex>"` form, falling back to `"name:<sanitized product name>"` when the VID/PID is unavailable. Bindings (device key, product name, transport, `gesturesEnabled` toggle, `buttonCount` 1…8, per-device `naturalScroll` override, `buttonActions`/`doubleClickActions`/`holdScrollActions` maps keyed by CG button number 2…8, and `chords`) persist in `ArcConfig` (config schema v10). Bindings saved by earlier versions still decode — every newer field falls back to its default, so existing bindings survive an upgrade with zero behavior change.
+Arbitrary mice bound from the “Other Devices” settings tab are identified by `CustomDeviceKey` (`Sources/ArcCore/CustomDevice.swift`): the stable `"<vidhex>:<pidhex>"` form, falling back to `"name:<sanitized product name>"` when the VID/PID is unavailable. Bindings (device key, product name, transport, `gesturesEnabled` toggle, `buttonCount` 1…8, per-device `naturalScroll` override, `buttonActions`/`doubleClickActions`/`holdScrollActions` maps keyed by CG button number 2…8, and `chords`) persist in `ArcConfig` (config schema v11). Bindings saved by earlier versions still decode — every newer field falls back to its default, so existing bindings survive an upgrade with zero behavior change.
 
 Trigger model (bound custom devices only; the Arc Mouse never uses it): button numbering is the CG convention — 1=left, 2=right, 3=middle, 4…8=extra/side — and **Button 1 is never mapped** (always a plain left click, owned by the gesture engine); buttons above the declared `buttonCount` are ignored. All actions fire on real hardware events, and the trigger layer **never modifies or suppresses any event** — every click and scroll always passes through:
 - **Single click** — fires on mouse down with `clickCount == 1` (300 ms per-device cooldown).
@@ -99,6 +101,19 @@ Trigger model (bound custom devices only; the Arc Mouse never uses it): button n
 Per-device natural scrolling: `naturalScroll` is `Bool?` — `nil` means “follow the global (Arc) toggle”, so an untouched binding scrolls exactly as it did before the upgrade; the Arc Mouse always follows the global toggle.
 
 Events are only ever managed for the Microsoft Arc Mouse or an explicitly bound device; every other device passes through untouched. The Settings UI device list is built by permission-free IORegistry enumeration of mouse event services, using the same identity-walk rule as the event path.
+
+### Native trackpad (private MultitouchSupport framework)
+
+Built-in Apple trackpads are **not** exposed as IOHIDDevices (they live behind the private `AppleMultitouchTrackpadHIDEventDriver` IORegistry service), so finger-contact counting cannot use the IOHID paths above. Instead, `TrackpadTapMonitor` (ArcEngine) observes the raw multitouch stream through Apple's private `MultitouchSupport.framework`, resolved at runtime with `dlopen`/`dlsym` (same graceful-degradation pattern as `SpaceSwitcher`'s SkyLight use):
+
+- `MTDeviceCreateList` enumerates trackpad devices; `MTDeviceGetFamilyID` distinguishes trackpads (family 111 = internal) from mice that can also appear in the list (families 112/113 — skipped).
+- `MTRegisterContactFrameCallback` + `MTDeviceStart` deliver ~100+ frames/s per surface as C callbacks (possibly on a framework-internal thread — all monitor state is lock-guarded; every `@Published` mutation hops to the main thread).
+- The `MTTouch` record is a 96-byte C struct (frame, timestamp, identifier, state, fingerId, handId, normalized position/velocity, …). The Swift mirror in `TrackpadTapMonitor.swift` is layout-verified; a `MemoryLayout` size guard keeps the feature inert if Apple changes it. Contact states: 0 not tracking, 1 start in range, 2 hover in range, **3 make touch, 4 touching** (the two counted as "down"), 5 break touch, 6 linger in range, 7 out of range.
+- Tap recognition is a per-device state machine: a session of contacts with 3 or 4 simultaneous fingers that ends within `tapMaxDuration` (0.6 s) and `tapMaxMove` (0.08 normalized travel) is a tap; two same-count taps within `doubleTapWindow` (0.38 s, matching the Arc 3-finger double-click threshold) form a double-tap. A 0.25 s watchdog timer closes sessions whose frames go silent (the framework normally delivers an empty frame when the last finger lifts, but not always).
+- Two filters cooperate so one physical tap fires once: **bounce merge** — physical taps make fingers bounce, momentarily ending the session; session ends closer than `tapMergeGap` (0.18 s) with the same finger count are merged into one logical tap — and the **per-family cooldown filter** (`ArcConfig.gestureCooldownMs`, the same user-tunable slider as the other gesture families), keyed per trigger type (`tap:3`, `double:4`, …).
+- Actions fire through `GestureDispatcher` on the main thread with mouse parity: a double-tap fires the single-tap action on each tap plus the double-tap action on the second. All bindings default to `.none` (explicit opt-in), gated by the `trackpadGesturesEnabled` master toggle (config v11 keys `arc_trackpad_*`).
+- **Force-touch actions (2/3/4 fingers)** come from the same contact stream's `pressure` field (raw, undocumented sensor units — calibrated against live captures on macOS 27: light taps/clicks ≤ ~120, force presses sustain 121–531). Detection is an edge-triggered hysteresis state machine per device: fire once when the down contacts' max pressure crosses `forcePressureThreshold` (120) upward, re-arm only when it drops to `forcePressureFloor` (72) or every finger lifts. The finger count is the number of simultaneous down contacts at the crossing (counting high-pressure *contacts* does NOT map 1:1 to fingers — during a 4-finger force press only 2 contacts reported high pressure). Sessions whose max pressure reached the threshold are force presses, not taps: the tap family is suppressed for them, so one gesture fires exactly one action family. Force presses also pass through the same per-type cooldown filter (`force:2`…`force:4`).
+- Caveats: the framework is undocumented and may break on a future macOS update (the UI then shows an "unavailable" warning); trackpad contact streams can go silent for a process after system sleep — the monitor re-enumerates on `NSWorkspace.didWakeNotification` and every 5 s to pick up re-created device handles.
 
 ---
 
@@ -179,11 +194,12 @@ Any synthesized event injected back into the event stream is tagged with `Synthe
 4. **Pure Per-Device Targeting:**
    - Never intercept or modify events without verifying `DeviceWatcher.shared.managedInfo(for: event)`. Events from the Microsoft Arc Mouse or a user-bound custom device are managed; events from any other device (trackpads, unbound mice, virtual mice, remote sessions) must pass through untouched.
    - The custom-device action layer (single/double/hold+scroll/chords) only fires mapped actions alongside normal pass-through — it **never suppresses or modifies an event**. Event suppression is reserved for the swipe-gesture families (Button-2/3 and Button-1 strip).
+   - The native trackpad path (`TrackpadTapMonitor`) is **observation-only**: it reads the private MultitouchSupport contact stream and fires actions, but never intercepts, modifies, or suppresses any trackpad event — scrolling, clicking, and macOS's own trackpad gestures keep working natively. It deliberately does not go through the CGEvent tap at all.
 
 5. **Release Versioning:**
    - Versioning follows SemVer (`MAJOR.MINOR.PATCH`).
    - Starting release: `0.1.0`.
-   - Current release: `0.3.2`.
+   - Current release: `0.4.0`.
    - The version can be passed dynamically to `scripts/build-app.sh` via the `VERSION` environment variable:
      ```bash
      VERSION="0.1.0" ./scripts/build-app.sh
