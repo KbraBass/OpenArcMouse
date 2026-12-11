@@ -16,6 +16,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = EventTapManager.shared
         ArcSeizedDeviceDriver.shared.start()
 
+        // Native trackpad 3-/4-finger tap actions (observes the private
+        // MultitouchSupport framework; inert when unavailable or disabled).
+        TrackpadTapMonitor.shared.start()
+
         // Hide dock icon so it runs purely as a menu bar extra
         NSApp.setActivationPolicy(.accessory)
 

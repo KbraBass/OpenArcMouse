@@ -7,6 +7,7 @@ import ArcHID
 public enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
     case scrolling
     case gestures
+    case trackpad
     case otherDevices
     case general
     case about
@@ -17,6 +18,7 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .scrolling: return "Scrolling"
         case .gestures: return "Gestures"
+        case .trackpad: return "Trackpad"
         case .otherDevices: return "Other Devices"
         case .general: return "General"
         case .about: return "About"
@@ -27,6 +29,7 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .scrolling: return "arrow.up.and.down"
         case .gestures: return "hand.tap"
+        case .trackpad: return "hand.tap.fill"
         case .otherDevices: return "computermouse"
         case .general: return "gearshape"
         case .about: return "info.circle"
@@ -37,6 +40,7 @@ public enum SettingsPane: String, CaseIterable, Identifiable, Hashable {
         switch self {
         case .scrolling: return "Control the natural scrolling direction of the Arc Mouse touch strip."
         case .gestures: return "Map button chords and capacitive-strip swipes to system actions."
+        case .trackpad: return "Map native trackpad multi-finger taps and force presses to actions."
         case .otherDevices: return "Bind additional connected mice to the engine (beta)."
         case .general: return "Device status, startup, permissions, and updates."
         case .about: return "About OpenArcMouse."
@@ -92,7 +96,7 @@ public struct SettingsWindowView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-        case .scrolling, .gestures, .otherDevices, .general:
+        case .scrolling, .gestures, .trackpad, .otherDevices, .general:
             VStack(alignment: .leading, spacing: 0) {
                 paneHeader(selectedPane)
                 detailContent
@@ -107,6 +111,7 @@ public struct SettingsWindowView: View {
         switch selectedPane {
         case .scrolling: scrollingTab
         case .gestures: gesturesTab
+        case .trackpad: trackpadTab
         case .otherDevices: CustomDevicesView()
         case .general: generalTab
         case .about: EmptyView()
@@ -273,6 +278,69 @@ public struct SettingsWindowView: View {
                     .fixedSize(horizontal: false, vertical: true)
             } header: {
                 Text("Advanced")
+                    .font(.headline)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    @ObservedObject private var trackpadMonitor = TrackpadTapMonitor.shared
+
+    private var trackpadTab: some View {
+        Form {
+            Section {
+                // NOTE: grouped-form section cards slice the top line of an unpadded
+                // bare Text first row; keep this section control-first.
+                Toggle("Enable 3-/4-Finger Tap Actions", isOn: $config.trackpadGesturesEnabled)
+                    .onChange(of: config.trackpadGesturesEnabled) { _ in
+                        TrackpadTapMonitor.shared.syncWithConfig()
+                    }
+
+                if !TrackpadTapMonitor.isFrameworkAvailable {
+                    Label("The private MultitouchSupport framework is unavailable on this system — trackpad tap actions are disabled. This can happen if Apple removes or renames it in a future macOS version.", systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundColor(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if config.trackpadGesturesEnabled {
+                    HStack {
+                        Circle()
+                            .fill(trackpadMonitor.isMonitoring ? Color.green : Color.gray)
+                            .frame(width: 10, height: 10)
+                        Text(trackpadMonitor.deviceCount > 0
+                             ? "Monitoring — \(trackpadMonitor.deviceCount) trackpad device(s) observed"
+                             : "Monitoring — no trackpad detected yet")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+
+                if config.trackpadGesturesEnabled && TrackpadTapMonitor.isFrameworkAvailable {
+                    ActionPicker(title: "3-Finger Tap:", selection: $config.trackpadThreeFingerTapAction)
+                    ActionPicker(title: "3-Finger Double-Tap:", selection: $config.trackpadThreeFingerDoubleTapAction)
+                    ActionPicker(title: "4-Finger Tap:", selection: $config.trackpadFourFingerTapAction)
+                    ActionPicker(title: "4-Finger Double-Tap:", selection: $config.trackpadFourFingerDoubleTapAction)
+
+                    ActionPicker(title: "Force Touch, 2 Fingers:", selection: $config.trackpadForceTwoFingerAction)
+                    ActionPicker(title: "Force Touch, 3 Fingers:", selection: $config.trackpadForceThreeFingerAction)
+                    ActionPicker(title: "Force Touch, 4 Fingers:", selection: $config.trackpadForceFourFingerAction)
+
+                    Text("Works with any connected Apple trackpad (built-in and Magic Trackpad). OpenArcMouse only observes the raw contact stream — it never intercepts, modifies, or suppresses trackpad events, so scrolling, clicking, and macOS's own trackpad gestures keep working exactly as before.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Text("A double-tap fires the single-tap action on each tap, then the double-tap action on the second — set the single action to None for double-only behavior (same convention as mouse double-clicks). A tap means the fingers leave the surface quickly with little travel; slow holds and swipes are ignored. If macOS's own 3-finger tap gesture is enabled in System Settings, both will fire — disable the system one if you only want the OpenArcMouse action.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Text("Force Touch actions fire when you press down hard with exactly that many fingers (2, 3, or 4) — the trigger is edge-based, so one press fires once, and a force press never also fires the matching tap action. Detection reads the trackpad's raw pressure signal; if it feels too sensitive or not sensitive enough for your press style, the threshold is a small tunable constant.")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            } header: {
+                Text("Native Trackpad — 3 & 4 Fingers")
                     .font(.headline)
             }
         }

@@ -2,6 +2,12 @@
 
 All notable changes to OpenArcMouse.
 
+## [0.4.0] — 2026-12-11
+
+### Added
+- **Native trackpad multi-finger tap & force-touch actions** — new "Trackpad" settings tab maps 3-finger and 4-finger tap + double-tap and 2-/3-/4-finger force presses on any connected Apple trackpad (built-in and Magic Trackpad) to any gesture action (system, media, browser, keyboard shortcut, shell, launch app, URL/file, advanced). Force presses are detected from the trackpad's raw contact-pressure signal with an edge-triggered hysteresis threshold; a force press never also fires the matching tap action. The raw contact stream is observed through Apple's private `MultitouchSupport` framework (resolved at runtime via `dlopen`/`dlsym`, never linked) — the path is observation-only: no trackpad event is ever intercepted, modified, or suppressed, and scrolling/clicks/macOS's own trackpad gestures keep working natively. All bindings default to None (explicit opt-in), behind a master toggle; the tab degrades gracefully with a warning if Apple ever removes or renames the private framework. Tap firing is filtered by a bounce-merge window plus the same user-tunable cooldown filter as the other gesture families, so one physical tap fires once.
+- Config storage migrated v10 → v11 (additive new `arc_trackpad_*` keys; existing settings are preserved).
+
 ## [0.3.2] — 2026-12-08
 
 ### Changed
