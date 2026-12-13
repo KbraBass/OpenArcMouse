@@ -2,6 +2,12 @@
 
 All notable changes to OpenArcMouse.
 
+## [Unreleased]
+
+### Fixed
+- **App hang / silent "crash" after hours of uptime:** Fixed a thread leak in the trackpad gesture path. The 5-second trackpad re-enumeration timer re-registered contact callbacks on every cycle because `MTDeviceCreateList` returns unstable device wrapper objects, and Apple's private `MultitouchSupport` framework permanently spawns one thread per registration (~1,400 threads/hour measured). Thread exhaustion stalled the main thread, which got the CGEvent tap disabled by the system — surfacing as scroll direction flipping mid-scroll, random gesture actions, odd click timing, and an unresponsive process. Trackpad enumeration is now event-driven only (start, wake, IOKit hot-plug notifications, Settings toggle); Magic Trackpad hot-plug still works without a restart.
+- **App quit when the last window closed:** `applicationShouldTerminateAfterLastWindowClosed` now returns `false`. A menu-bar-resident app must never terminate because the Settings / Live Event Monitor window (or a dismissed MenuBarExtra panel) was the last window closed — previously this silently quit the app hours into a session (a clean NSApplication termination in the unified log, no crash report).
+
 ## [0.4.1] — 2026-12-13
 
 ### Changed
