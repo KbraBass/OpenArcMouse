@@ -2,6 +2,11 @@
 
 All notable changes to OpenArcMouse.
 
+## [0.4.1] — 2026-12-13
+
+### Changed
+- **Event monitor logging is now on-demand only:** the in-memory event buffer no longer allocates or re-renders SwiftUI views for every scroll/button event while the Live Event Monitor window is closed. Collection starts when the window opens and stops (clearing the buffer) when it closes, eliminating background overhead for all users who never open the monitor.
+
 ## [0.4.0] — 2026-12-11
 
 ### Added
