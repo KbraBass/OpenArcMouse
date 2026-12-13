@@ -206,6 +206,9 @@ Any synthesized event injected back into the event stream is tagged with `Synthe
      VERSION="0.1.0" ./scripts/build-app.sh
      ```
 
+6. **Never Terminate on Window Close:**
+   - OpenArcMouse is menu-bar-resident. `AppDelegate.applicationShouldTerminateAfterLastWindowClosed` returns `false` — keep it that way. Without it, AppKit's default "terminate after last window closed" behavior silently quits the app hours into a session (looks like a random crash: clean NSApplication termination in the unified log, no crash report).
+
 ---
 
 ## 6. Build, Test, & Release Commands

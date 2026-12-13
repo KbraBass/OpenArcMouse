@@ -11,6 +11,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var settingsWindowDelegate: SettingsWindowDelegate?
     private var monitorWindowDelegate: MonitorWindowDelegate?
 
+    /// OpenArcMouse is a menu-bar-resident app: closing any window (Settings,
+    /// Live Event Monitor, or a dismissed MenuBarExtra `.window`-style panel)
+    /// must NEVER quit the app. Without this override, AppKit's default
+    /// "terminate after last window closed" behavior silently kills it hours
+    /// into a session whenever the last window happens to close — which looked
+    /// like random "crashes after a couple hours" (clean NSApplication
+    /// termination in the unified log, no crash report).
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Initialize device watcher, event tap, and hardware monitor
         _ = DeviceWatcher.shared
