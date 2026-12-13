@@ -179,6 +179,7 @@ Any synthesized event injected back into the event stream is tagged with `Synthe
 1. **NO Disk Logging in Production:**
    - Never write logs or diagnostic data to disk (e.g. `/tmp/`).
    - Diagnostic streaming for the UI must exclusively go through `ArcEventMonitor.shared.record(...)` (in-memory circular buffer capped at 150 events).
+   - The monitor buffer is **collected on demand only**: `record(...)` is a no-op unless the Live Event Monitor window is open (`startCollecting`/`stopCollecting`, driven by the window's `NSWindowDelegate`). Closing the window stops collection and clears the buffer — never add unconditional background logging.
    - CLI diagnostic tools under `Tools/` may use `print()`.
 
 2. **Thread Safety & UI Updates:**
