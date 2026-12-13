@@ -299,13 +299,6 @@ public final class TrackpadTapMonitor: ObservableObject {
         // run-loop source is added there) and the wake observer uses
         // `.main` — but the flag is lock-guarded so the check-then-set stays
         // atomic even if framework delivery ever moves off-main.
-        lock.lock()
-        guard isMonitoring, !rescanScheduled else {
-            lock.unlock()
-            return
-        }
-        rescanScheduled = true
-        lock.unlock()
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }
             self.lock.lock()
@@ -313,7 +306,17 @@ public final class TrackpadTapMonitor: ObservableObject {
             self.lock.unlock()
             self.rescanDevices()
         }
+        lock.lock()
+        guard isMonitoring, !rescanScheduled else {
+            lock.unlock()
+            return
+        }
+        rescanScheduled = true
+        // The work item is only ever touched while the lock is held (here and
+        // in endMonitoring), so the flag and its work item stay consistent
+        // even if framework delivery ever moves off-main.
         pendingRescanWork = work
+        lock.unlock()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.75, execute: work)
     }
 
