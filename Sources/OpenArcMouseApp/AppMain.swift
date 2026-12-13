@@ -9,6 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var aboutWindow: NSWindow?
     private var settingsWindow: NSWindow?
     private var settingsWindowDelegate: SettingsWindowDelegate?
+    private var monitorWindowDelegate: MonitorWindowDelegate?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         // Initialize device watcher, event tap, and hardware monitor
@@ -98,6 +99,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func showMonitorWindow() {
+        // Diagnostics are collected only while this window is open; opening
+        // it (fresh or previously closed) restarts collection with an empty
+        // buffer.
+        ArcEventMonitor.shared.startCollecting()
         if let window = monitorWindow {
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -114,6 +119,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.title = "OpenArcMouse - Live Event Monitor"
         window.contentView = NSHostingView(rootView: EventMonitorWindowView())
         window.isReleasedWhenClosed = false
+        let delegate = MonitorWindowDelegate {
+            ArcEventMonitor.shared.stopCollecting()
+        }
+        window.delegate = delegate
+        monitorWindowDelegate = delegate
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         self.monitorWindow = window
@@ -153,6 +163,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow = window
+    }
+}
+
+/// Stops diagnostic collection when the Live Event Monitor window is closed,
+/// so an idle app does no logging work and retains no buffered events.
+final class MonitorWindowDelegate: NSObject, NSWindowDelegate {
+    private let onClose: () -> Void
+
+    init(onClose: @escaping () -> Void) {
+        self.onClose = onClose
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        onClose()
     }
 }
 
