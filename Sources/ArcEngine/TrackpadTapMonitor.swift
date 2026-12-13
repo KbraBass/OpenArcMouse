@@ -274,9 +274,15 @@ public final class TrackpadTapMonitor: ObservableObject {
     private func endMonitoring() {
         guard isMonitoring else { return }
         isMonitoring = false
-        pendingRescanWork?.cancel(); pendingRescanWork = nil
         watchdogTimer?.invalidate(); watchdogTimer = nil
         lock.lock()
+        // The cancelled work item's closure never runs, and it is the only
+        // place `rescanScheduled` is cleared — reset it here or the flag
+        // stays stuck true forever, silently blocking every future rescan
+        // (reviewer-found, round 2). The cancel lives under the same lock
+        // so the work item is only touched while guarded.
+        rescanScheduled = false
+        pendingRescanWork?.cancel(); pendingRescanWork = nil
         sessions.removeAll()
         registeredKeys.removeAll()
         lastTapFires.removeAll()
@@ -337,7 +343,7 @@ public final class TrackpadTapMonitor: ObservableObject {
             guard let matching = IOServiceMatching("AppleMultitouchTrackpadHIDEventDriver") else {
                 ArcEventMonitor.shared.record(
                     category: .device,
-                    detail: "Trackpad hot-plug watching unavailable (IOServiceMatching returned no match for AppleMultitouchTrackpadHIDEventDriver)")
+                    detail: "Trackpad hot-plug watching unavailable (IOServiceMatching returned nil for AppleMultitouchTrackpadHIDEventDriver — could not build the service match)")
                 continue
             }
             var iterator: io_iterator_t = 0
