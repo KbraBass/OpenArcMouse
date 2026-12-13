@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import AppKit
+import IOKit
 import ArcCore
 
 // MARK: - MultitouchSupport private-framework mirror
@@ -95,6 +96,25 @@ fileprivate func trackpadContactFrameCallback(
     return 0
 }
 
+/// File-scope IOKit notification callback for trackpad hot-plug events.
+/// Drains the notification iterator and debounces one MT enumeration on the
+/// main thread. The notification itself is owned by the port for the process
+/// lifetime.
+fileprivate func hotPlugCallback(
+    _ refcon: UnsafeMutableRawPointer?,
+    _ iterator: io_iterator_t
+) -> Void {
+    guard let refcon = refcon else { return }
+    let monitor = Unmanaged<TrackpadTapMonitor>.fromOpaque(refcon).takeUnretainedValue()
+    // Consume every notified entry so the notification stays armed.
+    var entry = IOIteratorNext(iterator)
+    while entry != 0 {
+        IOObjectRelease(entry)
+        entry = IOIteratorNext(iterator)
+    }
+    monitor.scheduleRescan()
+}
+
 // MARK: - Monitor
 
 /// Observes raw multitouch contacts from native Apple trackpads (built-in and
@@ -178,9 +198,22 @@ public final class TrackpadTapMonitor: ObservableObject {
     /// Per-trigger-type cooldown stamps ("tap:3", "double:4", …), lock-guarded.
     private var lastTapFires: [String: TimeInterval] = [:]
 
-    private var rescanTimer: Timer?
     private var watchdogTimer: Timer?
     private var wakeObserver: NSObjectProtocol?
+    /// IOKit hot-plug notifications for the private trackpad service. MT
+    /// enumeration is event-driven ONLY (never polled): `MTDeviceCreateList`
+    /// hands back fresh device wrapper objects on every call and the framework
+    /// spawns a permanent thread per `MTRegisterContactFrameCallback` /
+    /// `MTDeviceStart`, so re-enumerating on a timer leaked ~1,400 threads
+    /// per hour and eventually hung the whole process (main-thread stalls →
+    /// event-tap timeouts → flipped scroll direction, random gestures).
+    private var hotPlugNotificationPort: IONotificationPortRef?
+    private var hotPlugIterators: [io_iterator_t] = []
+    /// Lock-guarded coalescing flag for `scheduleRescan`; the pending work
+    /// item is cancelled in `endMonitoring` so a queued rescan can never
+    /// outlive monitoring.
+    private var rescanScheduled = false
+    private var pendingRescanWork: DispatchWorkItem?
 
     private init() {
         // Trackpad contact streams can go silent for a process after system
@@ -189,7 +222,7 @@ public final class TrackpadTapMonitor: ObservableObject {
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            self?.rescanDevices()
+            self?.scheduleRescan()
         }
     }
 
@@ -216,19 +249,17 @@ public final class TrackpadTapMonitor: ObservableObject {
         }
     }
 
+    /// Toggling the Settings switch off→on re-enumerates the MT devices, and
+    /// because wrapper identity churns (see `hotPlugNotificationPort`) each
+    /// cycle re-registers — the framework spawns fresh threads per cycle.
+    /// That churn is bounded by explicit user action; it is never triggered
+    /// by a timer.
     private func beginMonitoring() {
         guard !isMonitoring else { return }
         isMonitoring = true
         ArcEventMonitor.shared.record(category: .device, detail: "Trackpad monitoring enabled")
-        rescanDevices()
-
-        // Periodically re-enumerate so hot-plugged trackpads (Magic Trackpad)
-        // are picked up without an app restart.
-        let rescan = Timer(timeInterval: 5.0, repeats: true) { [weak self] _ in
-            self?.rescanDevices()
-        }
-        RunLoop.main.add(rescan, forMode: .common)
-        rescanTimer = rescan
+        startHotPlugWatching()
+        scheduleRescan()
 
         // Safety net: evaluate sessions whose frames went silent (the framework
         // normally delivers an empty frame when the last finger lifts, but not
@@ -243,9 +274,15 @@ public final class TrackpadTapMonitor: ObservableObject {
     private func endMonitoring() {
         guard isMonitoring else { return }
         isMonitoring = false
-        rescanTimer?.invalidate(); rescanTimer = nil
         watchdogTimer?.invalidate(); watchdogTimer = nil
         lock.lock()
+        // The cancelled work item's closure never runs, and it is the only
+        // place `rescanScheduled` is cleared — reset it here or the flag
+        // stays stuck true forever, silently blocking every future rescan
+        // (reviewer-found, round 2). The cancel lives under the same lock
+        // so the work item is only touched while guarded.
+        rescanScheduled = false
+        pendingRescanWork?.cancel(); pendingRescanWork = nil
         sessions.removeAll()
         registeredKeys.removeAll()
         lastTapFires.removeAll()
@@ -255,9 +292,93 @@ public final class TrackpadTapMonitor: ObservableObject {
 
     // MARK: Device enumeration
 
+    /// Coalesces bursty hot-plug / wake events into a single MT enumeration.
+    /// Enumeration must stay event-driven — see `hotPlugNotificationPort`.
+    fileprivate func scheduleRescan() {
+        // `hotPlugCallback` fires on the main run loop (the notification's
+        // run-loop source is added there) and the wake observer uses
+        // `.main` — but the flag is lock-guarded so the check-then-set stays
+        // atomic even if framework delivery ever moves off-main.
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            self.rescanScheduled = false
+            self.lock.unlock()
+            self.rescanDevices()
+        }
+        lock.lock()
+        guard isMonitoring, !rescanScheduled else {
+            lock.unlock()
+            return
+        }
+        rescanScheduled = true
+        // The work item is only ever touched while the lock is held (here and
+        // in endMonitoring), so the flag and its work item stay consistent
+        // even if framework delivery ever moves off-main.
+        pendingRescanWork = work
+        lock.unlock()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.75, execute: work)
+    }
+
+    /// Arms IOKit matched/terminated notifications for the private trackpad
+    /// service so hot-plugged trackpads (Magic Trackpad) are still picked up
+    /// without an app restart — but without polling `MTDeviceCreateList`,
+    /// which leaks a framework thread per registration round.
+    private func startHotPlugWatching() {
+        guard hotPlugNotificationPort == nil else { return }
+        guard let port = IONotificationPortCreate(kIOMainPortDefault) else {
+            ArcEventMonitor.shared.record(
+                category: .device,
+                detail: "Trackpad hot-plug watching unavailable (IONotificationPortCreate failed) — MT enumeration happens at start/wake only")
+            return
+        }
+        // The run loop retains the source for the process lifetime; the
+        // takeRetainedValue() balance is intentionally never released.
+        let source = IONotificationPortGetRunLoopSource(port).takeRetainedValue()
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        hotPlugNotificationPort = port
+
+        // Safe: TrackpadTapMonitor is a process-lifetime singleton, so the
+        // unretained refcon outlives every notification.
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        var armed = 0
+        for notificationType in [kIOMatchedNotification, kIOTerminatedNotification] {
+            guard let matching = IOServiceMatching("AppleMultitouchTrackpadHIDEventDriver") else {
+                ArcEventMonitor.shared.record(
+                    category: .device,
+                    detail: "Trackpad hot-plug watching unavailable (IOServiceMatching returned nil for AppleMultitouchTrackpadHIDEventDriver — could not build the service match)")
+                continue
+            }
+            var iterator: io_iterator_t = 0
+            let result = IOServiceAddMatchingNotification(
+                port, notificationType, matching, hotPlugCallback, context, &iterator
+            )
+            guard result == KERN_SUCCESS else {
+                ArcEventMonitor.shared.record(
+                    category: .device,
+                    detail: "Trackpad hot-plug notification (type \(notificationType)) failed: IOReturn \(result)")
+                continue
+            }
+            armed += 1
+            hotPlugIterators.append(iterator)
+            // Drain the initial backlog so later changes trigger the callback.
+            var entry = IOIteratorNext(iterator)
+            while entry != 0 {
+                IOObjectRelease(entry)
+                entry = IOIteratorNext(iterator)
+            }
+        }
+        if armed == 0 {
+            ArcEventMonitor.shared.record(
+                category: .device,
+                detail: "Trackpad hot-plug watching armed with 0 notifications — a Magic Trackpad hot-plug may need an app restart or Settings toggle to pick up")
+        }
+    }
+
     /// Enumerates the framework's trackpad devices and registers contact
-    /// callbacks for any not seen before. Runs on the main thread (rescan timer,
-    /// wake observer, Settings toggle).
+    /// callbacks for any not seen before. Runs on the main thread, triggered
+    /// only by events (initial start, wake, hot-plug notifications, Settings
+    /// toggle) — never by a timer.
     private func rescanDevices() {
         guard isMonitoring, let api = multitouchAPI else { return }
         guard let list = api.createList() else {
