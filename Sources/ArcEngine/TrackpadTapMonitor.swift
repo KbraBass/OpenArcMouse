@@ -1,6 +1,7 @@
 import Foundation
 import Combine
 import AppKit
+import IOKit
 import ArcCore
 
 // MARK: - MultitouchSupport private-framework mirror
@@ -95,6 +96,25 @@ fileprivate func trackpadContactFrameCallback(
     return 0
 }
 
+/// File-scope IOKit notification callback for trackpad hot-plug events.
+/// Drains the notification iterator and debounces one MT enumeration on the
+/// main thread. The notification itself is owned by the port for the process
+/// lifetime.
+fileprivate func hotPlugCallback(
+    _ refcon: UnsafeMutableRawPointer?,
+    _ iterator: io_iterator_t
+) -> Void {
+    guard let refcon = refcon else { return }
+    let monitor = Unmanaged<TrackpadTapMonitor>.fromOpaque(refcon).takeUnretainedValue()
+    // Consume every notified entry so the notification stays armed.
+    var entry = IOIteratorNext(iterator)
+    while entry != 0 {
+        IOObjectRelease(entry)
+        entry = IOIteratorNext(iterator)
+    }
+    monitor.scheduleRescan()
+}
+
 // MARK: - Monitor
 
 /// Observes raw multitouch contacts from native Apple trackpads (built-in and
@@ -178,9 +198,18 @@ public final class TrackpadTapMonitor: ObservableObject {
     /// Per-trigger-type cooldown stamps ("tap:3", "double:4", …), lock-guarded.
     private var lastTapFires: [String: TimeInterval] = [:]
 
-    private var rescanTimer: Timer?
     private var watchdogTimer: Timer?
     private var wakeObserver: NSObjectProtocol?
+    /// IOKit hot-plug notifications for the private trackpad service. MT
+    /// enumeration is event-driven ONLY (never polled): `MTDeviceCreateList`
+    /// hands back fresh device wrapper objects on every call and the framework
+    /// spawns a permanent thread per `MTRegisterContactFrameCallback` /
+    /// `MTDeviceStart`, so re-enumerating on a timer leaked ~1,400 threads
+    /// per hour and eventually hung the whole process (main-thread stalls →
+    /// event-tap timeouts → flipped scroll direction, random gestures).
+    private var hotPlugNotificationPort: IONotificationPortRef?
+    private var hotPlugIterators: [io_iterator_t] = []
+    private var rescanScheduled = false
 
     private init() {
         // Trackpad contact streams can go silent for a process after system
@@ -189,7 +218,7 @@ public final class TrackpadTapMonitor: ObservableObject {
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            self?.rescanDevices()
+            self?.scheduleRescan()
         }
     }
 
@@ -220,15 +249,8 @@ public final class TrackpadTapMonitor: ObservableObject {
         guard !isMonitoring else { return }
         isMonitoring = true
         ArcEventMonitor.shared.record(category: .device, detail: "Trackpad monitoring enabled")
-        rescanDevices()
-
-        // Periodically re-enumerate so hot-plugged trackpads (Magic Trackpad)
-        // are picked up without an app restart.
-        let rescan = Timer(timeInterval: 5.0, repeats: true) { [weak self] _ in
-            self?.rescanDevices()
-        }
-        RunLoop.main.add(rescan, forMode: .common)
-        rescanTimer = rescan
+        startHotPlugWatching()
+        scheduleRescan()
 
         // Safety net: evaluate sessions whose frames went silent (the framework
         // normally delivers an empty frame when the last finger lifts, but not
@@ -243,7 +265,6 @@ public final class TrackpadTapMonitor: ObservableObject {
     private func endMonitoring() {
         guard isMonitoring else { return }
         isMonitoring = false
-        rescanTimer?.invalidate(); rescanTimer = nil
         watchdogTimer?.invalidate(); watchdogTimer = nil
         lock.lock()
         sessions.removeAll()
@@ -255,9 +276,51 @@ public final class TrackpadTapMonitor: ObservableObject {
 
     // MARK: Device enumeration
 
+    /// Coalesces bursty hot-plug / wake events into a single MT enumeration.
+    /// Enumeration must stay event-driven — see `hotPlugNotificationPort`.
+    fileprivate func scheduleRescan() {
+        guard isMonitoring, !rescanScheduled else { return }
+        rescanScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.75) { [weak self] in
+            guard let self else { return }
+            self.rescanScheduled = false
+            self.rescanDevices()
+        }
+    }
+
+    /// Arms IOKit matched/terminated notifications for the private trackpad
+    /// service so hot-plugged trackpads (Magic Trackpad) are still picked up
+    /// without an app restart — but without polling `MTDeviceCreateList`,
+    /// which leaks a framework thread per registration round.
+    private func startHotPlugWatching() {
+        guard hotPlugNotificationPort == nil else { return }
+        guard let port = IONotificationPortCreate(kIOMainPortDefault) else { return }
+        let source = IONotificationPortGetRunLoopSource(port).takeRetainedValue()
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        hotPlugNotificationPort = port
+
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        for notificationType in [kIOMatchedNotification, kIOTerminatedNotification] {
+            guard let matching = IOServiceMatching("AppleMultitouchTrackpadHIDEventDriver") else { continue }
+            var iterator: io_iterator_t = 0
+            let result = IOServiceAddMatchingNotification(
+                port, notificationType, matching, hotPlugCallback, context, &iterator
+            )
+            guard result == KERN_SUCCESS else { continue }
+            hotPlugIterators.append(iterator)
+            // Drain the initial backlog so later changes trigger the callback.
+            var entry = IOIteratorNext(iterator)
+            while entry != 0 {
+                IOObjectRelease(entry)
+                entry = IOIteratorNext(iterator)
+            }
+        }
+    }
+
     /// Enumerates the framework's trackpad devices and registers contact
-    /// callbacks for any not seen before. Runs on the main thread (rescan timer,
-    /// wake observer, Settings toggle).
+    /// callbacks for any not seen before. Runs on the main thread, triggered
+    /// only by events (initial start, wake, hot-plug notifications, Settings
+    /// toggle) — never by a timer.
     private func rescanDevices() {
         guard isMonitoring, let api = multitouchAPI else { return }
         guard let list = api.createList() else {
